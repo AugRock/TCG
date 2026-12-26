@@ -15,6 +15,8 @@ async function decode(blob) {
   return h;
 }
 
+const FR = [[41.3, 51.1, -5.2, 9.6], [14.3, 18.2, -61.9, -60.8], [-21.5, -20.8, 55.1, 55.9]];
+export const demZoom = f => FR.some(b => f.lat > b[0] && f.lat < b[1] && f.lon > b[2] && f.lon < b[3]) ? 14 : 13;
 export class Dem {
   constructor(frame, zoom = 13) {
     this.f = frame; this.z = zoom; this.n = 2 ** zoom;
@@ -24,16 +26,26 @@ export class Dem {
     this.sc = this.n * 256 / frame.s;           // pixels par mètre
     // Hors d'Europe et des États-Unis la source est le radar SRTM, qui voit les toits : on retire ces bosses en ville.
     const { lat, lon } = frame, box = (a, b, c, d) => lat > a && lat < b && lon > c && lon < d; this.soft = zoom >= 12 && !box(35.5, 72, -25, 45) && !box(24, 50, -125, -66) && !box(50, 72, -170, -52);
-    this.mn = new Map(); this.ck = new Map();
+    this.fr = zoom === 14; this.mn = new Map(); this.ck = new Map();
   }
   key(tx, ty) { return tx * 4194304 + ty; }
+  // France : terrain nu de l'IGN (sans les bâtiments), au mètre près ; complété par la source mondiale aux frontières
+  async ign(tx, ty) {
+    const R = 20037508.342789244, s = 2 * R / this.n, x0 = -R + tx * s, y1 = R - ty * s;
+    try {
+      const r = await fetch(`https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&FORMAT=image/x-bil;bits=32&CRS=EPSG:3857&BBOX=${x0},${y1 - s},${x0 + s},${y1}&WIDTH=256&HEIGHT=256`); if (!r.ok) return null; const b = await r.arrayBuffer(); if (b.byteLength !== 262144) return null;
+      const h = new Float32Array(b); let bad = 0; for (let i = 0; i < 65536; i++) if (!(h[i] > -60 && h[i] < 4900)) { h[i] = NaN; bad++; } if (bad > 60000) return null;
+      if (bad) { const p = await (await fetch(`${URL_T}/${this.z - 1}/${tx >> 1}/${ty >> 1}.png`)).blob().then(decode), qx = (tx & 1) * 128, qy = (ty & 1) * 128; for (let i = 0; i < 65536; i++) if (h[i] !== h[i]) h[i] = p[(qy + (i >> 9)) * 256 + qx + ((i & 255) >> 1)]; }
+      return h;
+    } catch { return null; }
+  }
   load(tx, ty) {
     tx = ((tx % this.n) + this.n) % this.n;
     if (ty < 0 || ty >= this.n) return Promise.resolve();
     const k = this.key(tx, ty);
     if (this.tiles.has(k)) return Promise.resolve();
     if (!this.pending.has(k)) this.pending.set(k, (async () => {
-      let h;
+      let h = this.fr ? await this.ign(tx, ty) : null;
       for (let i = 0; i < 3 && !h; i++) {
         try { const r = await fetch(`${URL_T}/${this.z}/${tx}/${ty}.png`); if (!r.ok) break; h = await decode(await r.blob()); }
         catch { await new Promise(r => setTimeout(r, 400 * (i + 1))); }

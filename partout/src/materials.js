@@ -31,7 +31,7 @@ const chunkU = () => ({ uMask: { value: null }, uBox: { value: new THREE.Vector4
 const WP = { vhead: 'varying vec3 vW;\n', v: { worldpos_vertex: '#if !defined(USE_ENVMAP)&&!defined(DISTANCE)&&!defined(USE_SHADOWMAP)\nvec4 worldPosition=modelMatrix*vec4(transformed,1.);\n#endif\nvW=(modelMatrix*vec4(transformed,1.)).xyz;' } };
 
 export function makeMaterials(q) {
-  U.uNoise.value = noiseTex(); const M = {}, gt = groundTextures(q.tex > 256 ? 512 : 256), rt = roofTextures(), ft = facadeTextures();
+  U.uNoise.value = noiseTex(); const M = { photo: { value: null } }, gt = groundTextures(q.tex > 256 ? 512 : 256), rt = roofTextures(), ft = facadeTextures();
   const bump = `vec3 bumpN(vec3 n,vec3 p,float h,float k){vec3 dx=dFdx(p),dy=dFdy(p);vec3 r1=cross(dy,n),r2=cross(n,dx);float d=dot(dx,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(d)*n-k*g);}`;
 
   // sol construit : chaussée, trottoirs, bordures, quais, herbe…
@@ -81,9 +81,9 @@ export function makeMaterials(q) {
   // façades
   const NL = 'const float BAY[14]=float[14](' + BAY.map(b => b.toFixed(2)).join(',') + ');';
   M.wall = patch(new THREE.MeshStandardMaterial(), {
-    key: 'wall', uniforms: { uFC: { value: ft.color }, uFM: { value: ft.mask }, ...chunkU() },
-    vhead: 'attribute vec4 aW;attribute vec4 aC;flat varying vec4 vA;flat varying vec4 vC;varying vec2 vU;varying vec3 vN2;\n' + WP.vhead, v: { begin_vertex: 'vA=aW;vC=aC;vU=uv;vN2=normal;', ...WP.v },
-    fhead: `precision highp sampler2DArray;flat varying vec4 vA;flat varying vec4 vC;varying vec2 vU;varying vec3 vN2;varying vec3 vW;uniform sampler2DArray uFC,uFM;uniform sampler2D uMask;uniform vec4 uBox;float gl;vec3 inter;float gR;vec2 dH;vec3 lampW;${NL}`,
+    key: 'wall', uniforms: { uFC: { value: ft.color }, uFM: { value: ft.mask }, uPh: M.photo, ...chunkU() },
+    vhead: 'attribute vec4 aP;flat varying vec4 vP;attribute vec4 aW;attribute vec4 aC;flat varying vec4 vA;flat varying vec4 vC;varying vec2 vU;varying vec3 vN2;\n' + WP.vhead, v: { begin_vertex: 'vP=aP;vA=aW;vC=aC;vU=uv;vN2=normal;', ...WP.v },
+    fhead: `precision highp sampler2DArray;flat varying vec4 vP;uniform sampler2DArray uPh;flat varying vec4 vA;flat varying vec4 vC;varying vec2 vU;varying vec3 vN2;varying vec3 vW;uniform sampler2DArray uFC,uFM;uniform sampler2D uMask;uniform vec4 uBox;float gl;vec3 inter;float gR;vec2 dH;vec3 lampW;${NL}`,
     f: {
       map_fragment: `int st=int(mod(vA.w,32.)+.5);float gt=floor(vA.w/32.);float L=vA.x,H=vA.y,F=vA.z,sd=vC.a*255.;float bw0=BAY[st];float n=max(1.,floor(L/bw0+.5));if(gt==1.)n=max(1.,floor(L/2.8+.5));float bw=L/n,fh=H/F;
         vec2 q=vec2(vU.x/bw,vU.y/fh);vec2 id=floor(q),f=q-id;vec2 gx=dFdx(q),gy=dFdy(q);bool dorm=gt==3.;
@@ -101,7 +101,9 @@ export function makeMaterials(q) {
           vec3 lamp=mix(vec3(1.,.66,.34),vec3(1.,.84,.64),r1);if(shop)lamp=vec3(1.,.88,.72);inter=mix(rc,curt,cur)*mix(vec3(.055*uSkyA),lamp*(shop?1.5:.8),on*uNight)+(shop?rc*.12*uSkyA:vec3(0.));inter*=smoothstep(.05,.6,gl)*(1.-smoothstep(250.,420.,cam));
         }else if(gl>.05)inter=vec3(1.,.72,.42)*.3*step(r2,uLit)*uNight*gl;
         vec2 mu=((vW+N*2.2).xz-uBox.xy)*uBox.z;float lm=texture2D(uMask,clamp(mu,0.,1.)).g;lampW=uLampC*lm*uNight*(smoothstep(12.,2.5,vU.y)*1.3+.1)+uLampC*.018*uNight;
-        c=mix(c,c*.72,uWet*.6*(1.-gl));diffuseColor.rgb=mix(c,vec3(.42,.47,.5)*(st==5?wc*2.4:vec3(1.)),gl);`,
+        c=mix(c,c*.72,uWet*.6*(1.-gl));diffuseColor.rgb=mix(c,vec3(.42,.47,.5)*(st==5?wc*2.4:vec3(1.)),gl);
+        if(vP.z>0.){float ly=floor(vP.x);vec2 pu=vec2(vP.x-ly+clamp(vU.x,0.,L)*vP.z,vP.y+max(vU.y,0.)*vP.w);vec4 ph=texture(uPh,vec3(pu,ly));float k=smoothstep(.45,.85,ph.a);vec3 pc=ph.rgb/max(ph.a,.02);float lu=dot(pc,vec3(.3,.59,.11));gl*=1.-k;dH*=1.-k;gR=mix(gR,mix(.45,.9,smoothstep(.02,.14,lu)),k);
+          vec2 wq=vec2(floor(vU.x/2.1),floor(vU.y/3.1));float on=step(h21(wq+sd),uLit*.9)*smoothstep(.09,.03,lu)*step(.6,vU.y);inter=mix(inter,vec3(1.,.7,.4)*(.18+.35*h21(wq*1.3+sd))*on*uNight,k);diffuseColor.rgb=mix(diffuseColor.rgb,pc*mix(1.,.8,uWet*.5),k);}`,
       roughnessmap_fragment: 'roughnessFactor=gR;', metalnessmap_fragment: 'metalnessFactor=gl*(st==5?.75:.32);',
       normal_fragment_maps: `{vec3 Nw=normalize(N-(Rt*dH.x+vec3(0.,1.,0.)*dH.y)*1.6*step(.5,abs(1.-abs(N.y))));if(gl>.5){vec2 j=vec2(h21(id+sd),h21(id+sd+7.))-.5;Nw=normalize(N+Rt*j.x*.03+vec3(0.,1.,0.)*j.y*.02);}normal=normalize((viewMatrix*vec4(Nw,0.)).xyz);}`,
       emissivemap_fragment: 'totalEmissiveRadiance+=inter+diffuseColor.rgb*lampW*(1.-gl);',

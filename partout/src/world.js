@@ -1,6 +1,6 @@
 // Gestion du monde : demande les morceaux aux workers selon la distance, les affiche, les libère.
 import * as THREE from '../vendor/three.js';
-import { Dem } from './dem.js';
+import { Dem, demZoom } from './dem.js';
 import { hash, clamp } from './geo.js';
 import { perChunk, plain, patch, U, carMaterial } from './materials.js';
 import { treeGeo, propGeos, simpleCar, tinyCar } from './models.js';
@@ -11,7 +11,7 @@ const CARCOL = ['#c9cbcc', '#8b8f93', '#1d1f22', '#f1f1ee', '#3b4650', '#7a1f1f'
 
 export class World {
   constructor(frame, scene, M, q, release, imagery) {
-    this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, 13); this.cells = new Map(); this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
+    this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, demZoom(frame)); this.cells = new Map(); this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
     this.root = new THREE.Group(); scene.add(this.root); this.seq = 0; this.wait = new Map(); this.busy = []; this.queue = []; this.bm = { drop: 0 };
     this.workers = Array.from({ length: q.workers }, () => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.load = 0; w.onmessage = e => { const { id, r, err } = e.data, p = this.wait.get(id); if (!p) return; this.wait.delete(id); w.load--; err ? p.no(err) : p.ok(r); }; w.onerror = e => this.errors.push('worker ' + e.message); w.postMessage({ id: 0, type: 'init', lat: frame.lat, lon: frame.lon, release, imagery }); return w; });
     this.trees = [0, 1].map(l => [0, 1, 2, 3].map(t => treeGeo(t, l))); const CK = ['hatch', 'suv', 'sedan', 'van']; this.carGeo = [CK.map(k => simpleCar(k, true)), CK.map(k => simpleCar(k)), CK.map(k => tinyCar(k))]; this.carMat = carMaterial(); this.pool = null; this.clear = null; this.propMat = plain({ vertexColors: true, roughness: .7, metalness: .1 }, 'prop'); this.headMat = plain({ color: 0xfff2dc, roughness: .4 }, 'lampHead');
@@ -79,17 +79,17 @@ export class World {
     const none = this.noMask ??= (() => { const t = new THREE.DataTexture(new Uint8Array([0, 60, 0, 255]), 1, 1); t.needsUpdate = true; return t; })();
     const add = (g, m, o = {}) => { const h = new THREE.Mesh(g, m); h.castShadow = !!o.cast; h.receiveShadow = o.recv !== false; if (o.chunk) perChunk(h, mask || none, d.ox, d.oz, d.s); (o.to || G).add(h); return h; };
     const BA = [['uv', 'uv', 2], ['aW', 'w', 4], ['aC', 'c', 4, true]];
-    if (d.wall.n) add(this.geo(d.wall, BA), M.wall, { cast: !lod, chunk: 1 }); if (d.roof.n) add(this.geo(d.roof, BA), M.roof, { cast: !lod }); if (d.rail) add(this.geo(d.rail, BA), M.rail);
+    const wm = d.wall.n ? add(this.geo(d.wall, BA), M.wall, { cast: !lod, chunk: 1 }) : null; if (d.roof.n) add(this.geo(d.roof, BA), M.roof, { cast: !lod }); const rm = d.rail ? add(this.geo(d.rail, BA), M.rail) : null; let sm = null;
     if (lod === 0) {
       const gr = new THREE.Group(); G.add(gr); c.nextGround = gr;
       if (d.ground.n) add(this.geo(d.ground, [['aK', 'k', 1]]), M.ground, { chunk: 1, to: gr }); if (d.marks) add(this.geo(d.marks, [['aK', 'k', 1]]), M.marks, { chunk: 1, to: gr }).renderOrder = 1;
       if (d.water) { const w = add(this.geo(d.water, []), M.water, { to: gr }); w.castShadow = false; }
-      this.props(G, d, add); if (d.signs.length) signAtlas(G, d, U);
+      this.props(G, d, add); if (d.signs.length) sm = signAtlas(G, d, U);
       const cg = new EdgeGrid(16); for (let i = 0; i < d.edges.length; i += 4) cg.add(d.edges[i], d.edges[i + 1], d.edges[i + 2], d.edges[i + 3], 0);
       for (let i = 0; i < d.trees.length; i += 6) if (d.trees[i + 4] < 3) { const x = d.trees[i], z = d.trees[i + 2], r = .22; cg.add(x - r, z - r, x + r, z - r, 1); cg.add(x + r, z - r, x + r, z + r, 1); cg.add(x + r, z + r, x - r, z + r, 1); cg.add(x - r, z + r, x - r, z - r, 1); }
       for (let i = 0; i < d.cars.length; i += 5) { const x = d.cars[i], z = d.cars[i + 2], a = d.cars[i + 3], cx = Math.cos(a), cz = -Math.sin(a), P = [[-2.1, -.85], [2.1, -.85], [2.1, .85], [-2.1, .85]].map(([u, v]) => [x + cx * u - cz * v, z + cz * u + cx * v]); for (let k = 0; k < 4; k++) cg.add(P[k][0], P[k][1], P[(k + 1) % 4][0], P[(k + 1) % 4][1], 1); }
-      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps };
-    } else c.next = { col: null, surf: null, decks: null };
+      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, fac: wm && d.fac, wallMesh: wm, railMesh: rm, signMesh: sm };
+    } else c.next = { col: null, surf: null, decks: null, fac: null };
     this.plant(G, d, lod);
     if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; Object.assign(c, c.next); if (lod) c.lamps = null;
     G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); G.updateMatrixWorld(true); this.root.add(G); this.link();

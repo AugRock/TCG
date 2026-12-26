@@ -212,7 +212,7 @@ export function inset(r, d) {                 // rentre un anneau d'aire positiv
 }
 
 export function buildBuildings(list, dem, lod, shops) {
-  const wall = new Geo(), roof = new Geo(), rail = new Geo(), edges = [];
+  const wall = new Geo(), roof = new Geo(), rail = new Geo(), edges = [], fac = [];
   const W = [0, 0, 0, 0];
   for (const b of list) {
     const r = b.ring, n = r.length; if (lod && b.A < 25) continue;
@@ -246,12 +246,14 @@ export function buildBuildings(list, dem, lod, shops) {
         const tops = [[0, hz ? hz(a) : top]]; // t le long de a→q
         if (type === 'gabled') { const va = V(a) - vc, vq = V(q) - vc; if (va * vq < -0.01) { const t = va / (va - vq); tops.push([t, eave + rh]); } }
         tops.push([1, hz ? hz(q) : top]);
-        const id = [], c = b.col3, bv = b.minH > 0 ? b.minH : -1.2;
+        const v0 = wall.v, r0 = rail.v, id = [], c = b.col3, bv = b.minH > 0 ? b.minH : -1.2;
         for (const [t, y] of tops) { const x = a[0] + dx * t, z = a[1] + dz * t, u = L * (1 - t); id.push([wall.vert(x, base, z, nx, 0, nz, u, bv, w, c, sd), wall.vert(x, y, z, nx, 0, nz, u, y - y0, w, c, sd)]); }
         for (let k = 0; k + 1 < id.length; k++) wall.quad(id[k + 1][0], id[k][0], id[k][1], id[k + 1][1]);
+        const v1 = wall.v;
         if (!lod && !hole) {
           if (b.minH <= 0.5) edges.push(a[0], a[1], q[0], q[1]);
           if (!blank && L > 2.2) details(b, a, q, L, nx, nz, dx / L, dz / L, y0, eave, sh);
+          if (!party?.[i] && L > 2.4 && b.minH <= 0.5 && b.H > 2.4) fac.push(a[0], a[1], q[0], q[1], y0, Math.max(...tops.map(t => t[1])) - y0, v0, v1, wall.v, r0, rail.v, 0);
         }
         if (flat && L > 0.5) { // acrotère : face intérieure
           const w2 = [L, 1, 1, S.TRIM + 64], k = 0.25;
@@ -379,6 +381,6 @@ export function buildBuildings(list, dem, lod, shops) {
       }
     }
   }
-  return { wall, roof, rail, edges };
+  return { wall, roof, rail, edges, fac };
 }
 export function inside(r, x, z) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; }

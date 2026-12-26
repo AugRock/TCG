@@ -1,6 +1,6 @@
 // Fabrique du monde : tourne hors du fil principal, renvoie des maillages prêts à afficher.
 import { Frame, hash, clamp } from './geo.js';
-import { Dem } from './dem.js';
+import { Dem, demZoom } from './dem.js';
 import { TileSource, parseRoads, parseBuildings, parseBase, parsePlaces, countryOf, area } from './tiles.js';
 import { prepare, buildBuildings, inside, segDist, EdgeGrid, S } from './buildings.js';
 import { prepareRoads, buildGround, K, leftHand, resample, off, fromC, lenOf, union } from './roads.js';
@@ -111,7 +111,7 @@ async function cityChunk({ x, y, lod }) {
 
   const g = buildGround(t.net, base, dem, B, t.cc, t.J.filter(j => near(j, 30)), list);
   out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks;
-  out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
+  out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
 
   // carte d'occupation du morceau (1,6 m/px) : sert à placer arbres et voitures, et à connaître la surface sous les roues
   const R = 512, oc = canvas(R, R), o = oc.getContext('2d', { willReadFrequently: true }); o.setTransform(R / s, 0, 0, R / s, -ox * R / s, -oz * R / s);
@@ -197,7 +197,7 @@ async function nav({ x, y }) { // réseau routier d'une tuile, pour la carte, le
 let ready; onmessage = async e => {
   const { id, type } = e.data;
   try {
-    if (type === 'init') { F = new Frame(e.data.lat, e.data.lon); dem = new Dem(F, 13); demFar = {}; src = new TileSource(e.data.release, F); img = new Imagery(e.data.imagery); city.clear(); bases.clear(); postMessage({ id, r: 1 }); return; }
+    if (type === 'init') { F = new Frame(e.data.lat, e.data.lon); dem = new Dem(F, demZoom(F)); demFar = {}; src = new TileSource(e.data.release, F); img = new Imagery(e.data.imagery); city.clear(); bases.clear(); postMessage({ id, r: 1 }); return; }
     const [r, tr] = await { terrain, city: cityChunk, nav }[type](e.data); postMessage({ id, r }, tr);
   } catch (err) { postMessage({ id, err: String(err?.stack || err) }); }
 };
