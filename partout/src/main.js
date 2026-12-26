@@ -119,7 +119,8 @@ function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(.1, (now - prev) / 1e3 || .016); prev = now; if (!W || document.hidden && !S.force) return; T += dt; fps = lerp(fps, 1 / dt, .05);
   const ready = spawned && W.cellAt(car.x, car.z)?.lod === 0; if (S.mode === 'drive') read(); else Object.assign(inp, { steer: 0, thr: 0, brk: 1, hand: 1 });
   if (ready) { acc += dt; let n = 0; while (acc > 1 / 120 && n++ < 14) { car.step(1 / 120, inp); acc -= 1 / 120; } } else if (spawned) { car.y = W.ground(car.x, car.z)[0]; }
-  if (now - lastUp > 220) { lastUp = now; W.update(car.x, car.z, Math.cos(car.yaw), -Math.sin(car.yaw)); if (ready) street.update(car.x, car.z); progress(now); }
+  if (now - lastUp > 220) { lastUp = now; W.update(car.x, car.z, Math.cos(car.yaw), -Math.sin(car.yaw)); progress(now); }
+  if (ready) street.update(car.x, car.z);
   if (ready) traffic.update(dt, car); car.view(dt, T); if (!S.freeze) camera(dt); const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw); if (!S.lazy) E.frame(T, dt, car.g.position, new THREE.Vector3(cy * car.vx, 0, -sy * car.vx)); sound.set(car, E.wx, S.mode !== 'drive'); if (S.mode === 'drive') hud(now);
   // résolution adaptative : on préfère perdre quelques pixels que des images
   if (!Pq.has('fix') && document.body.classList.contains('on')) { slowF = clamp(slowF + (fps < 42 ? 1 : fps > 57 ? -.4 : -.05), -300, 90); if (slowF > 60 && (E.scale || 1) > .55) { E.scale = Math.max(.55, (E.scale || 1) * .85); E.resize(); slowF = 0; } else if (slowF < -290 && (E.scale || 1) < 1) { E.scale = Math.min(1, (E.scale || 1) * 1.1); E.resize(); slowF = 0; } }

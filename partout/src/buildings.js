@@ -157,6 +157,7 @@ export function prepare(list, cc, lat, lon = 0) {
     const mats = { roof_tiles: RK.TILE, tile: RK.TILE, tiles: RK.TILE, slate: RK.SLATE, metal: RK.ZINC, zinc: RK.ZINC, copper: RK.ZINC, concrete: RK.CONCRETE, tar_paper: RK.FLAT, gravel: RK.FLAT, eternit: RK.SLATE, asphalt: RK.SHINGLE };
     b.rk = mats[b.roofMat] ?? (roof === 'flat' ? RK.FLAT : style === S.HAUSS ? RK.ZINC : NAM.has(cc) && cc !== 'AU' ? RK.SHINGLE : big ? RK.ZINC : tileRoof ? RK.TILE : RK.SLATE);
     b.rcol = rgb(b.roofCol) || pick([PAL.slate, PAL.tile, PAL.zinc, PAL.flat, PAL.concrete, PAL.shingle, PAL.brick][b.rk], s2);
+    { const m = Math.max(...b.rcol); if (m < 62) b.rcol = b.rcol.map(v => v + 62 - m); }
     if (b.roofMat === 'copper') b.rcol = [106, 158, 140];
     // couleur de façade
     col = rgb(b.col) || (b.mat === 'brick' ? pick(PAL.brick, s2) : b.mat === 'concrete' ? pick(PAL.concrete, s2) : null) || pick(
@@ -253,7 +254,7 @@ export function buildBuildings(list, dem, lod, shops) {
         if (!lod && !hole) {
           if (b.minH <= 0.5) edges.push(a[0], a[1], q[0], q[1]);
           if (!blank && L > 2.2) details(b, a, q, L, nx, nz, dx / L, dz / L, y0, eave, sh);
-          if (!party?.[i] && L > 2.4 && b.minH <= 0.5 && b.H > 2.4) fac.push(a[0], a[1], q[0], q[1], y0, Math.max(...tops.map(t => t[1])) - y0, v0, v1, wall.v, r0, rail.v, 0);
+          if (!party?.[i] && L > 0.9 && b.minH <= 0.5 && b.H > 2.4) fac.push(a[0], a[1], q[0], q[1], y0, Math.max(...tops.map(t => t[1])) - y0, v0, v1, wall.v, r0, rail.v, 0);
         }
         if (flat && L > 0.5) { // acrotère : face intérieure
           const w2 = [L, 1, 1, S.TRIM + 64], k = 0.25;

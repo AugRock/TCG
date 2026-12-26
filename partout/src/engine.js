@@ -48,6 +48,7 @@ export class Engine {
     const key = `${d.toFixed(0)}|${(az * 20).toFixed(0)}|${w.cloud.toFixed(1)}|${w.snow > 0}`; if (key !== this.lastEnv) { this.lastEnv = key; this.floor.material.color.setRGB(...hc.map((x, i) => x * [.3, .29, .27][i] + sunI * .035 * sc[i] + night * [.075, .052, .03][i])); this.rt?.dispose(); this.rt = this.pm.fromScene(this.env, .015, .1, 2000); this.scene.environment = this.rt.texture; this.scene.environmentIntensity = lerp(1.15, .95, day); }
   }
   frame(t, dt, focus, vel) {
+    if (!this.ld) return; // l'heure et la météo du lieu ne sont pas encore connues
     const c = this.cam; U.uTime.value = t; this.sky.position.copy(c.position); this.sky.material.uniforms.time.value = t; this.star.position.copy(c.position); U.uSunV.value.copy(this.dir).transformDirection(c.matrixWorldInverse); const u = this.drops.material.uniforms; u.t.value = t; u.c.value.copy(c.position); u.v.value.copy(vel);
     // carte d'ombre recentrée devant la voiture, calée sur ses texels (sinon les ombres tremblent)
     const f = new THREE.Vector3(); c.getWorldDirection(f); f.y = 0; f.normalize(); const P = focus.clone().addScaledVector(f, this.half * .55), s = this.half * 2 / this.sun.shadow.mapSize.x, m = new THREE.Matrix4().lookAt(this.ld, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)), inv = m.clone().invert(); P.applyMatrix4(inv); P.x = Math.round(P.x / s) * s; P.y = Math.round(P.y / s) * s; P.applyMatrix4(m); this.sun.target.position.copy(P); this.sun.position.copy(P).addScaledVector(this.ld, 450); this.sun.target.updateMatrixWorld();

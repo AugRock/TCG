@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.js';
 import { Dem, demZoom } from './dem.js';
 import { hash, clamp } from './geo.js';
-import { perChunk, plain, patch, U, carMaterial } from './materials.js';
+import { chunkMat, plain, patch, U, carMaterial } from './materials.js';
 import { treeGeo, propGeos, simpleCar, tinyCar } from './models.js';
 import { EdgeGrid } from './buildings.js';
 import { signAtlas } from './signs.js';
@@ -60,11 +60,13 @@ export class World {
     const m = this.M.terrain(), u = m.userData.u = {}; n.tex = [tex(r.color, true), tex(r.mask, false)]; const old = m.onBeforeCompile; m.onBeforeCompile = (sh, rr) => { old(sh, rr); sh.uniforms.uCol.value = n.tex[0]; sh.uniforms.uWat.value = n.tex[1]; sh.uniforms.uOrtho.value = r.ortho ? 1 : 0; if (u.mask) { sh.uniforms.uCity.value = 1; sh.uniforms.uMask.value = u.mask; sh.uniforms.uBox.value.copy(u.box); } u.sh = sh; };
     // l'image a son origine en haut : v=0 en haut
     for (let i = 0; i < UV.length / 2; i++) g.attributes.uv.setY(i, 1 - g.attributes.uv.getY(i));
-    n.mesh = new THREE.Mesh(g, m); n.mesh.position.set(r.ox, 0, r.oz); n.mesh.receiveShadow = true; n.mesh.visible = false; n.ortho = r.ortho; this.root.add(n.mesh); n.mesh.updateMatrixWorld(); n.mesh.matrixAutoUpdate = false; this.ortho ||= r.ortho;
+    n.mesh = new THREE.Mesh(g, m); n.mesh.position.set(r.ox, 0, r.oz); n.mesh.receiveShadow = true; n.mesh.visible = false; n.ortho = r.ortho; n.w = r.s; this.root.add(n.mesh); n.mesh.updateMatrixWorld(); n.mesh.matrixAutoUpdate = false; this.ortho ||= r.ortho;
   }
   link() { // relie le terrain fin et la ville détaillée posée dessus
     for (const c of this.cells.values()) {
       const n = this.nodes.get('16/' + c.x + '/' + c.y), vis = !!n?.mesh?.visible, full = c.lod === 0 && vis; if (c.ground) c.ground.visible = vis;
+      c.photo = null; for (let z = 16; z > 12 && !c.photo; z--) { const m = this.nodes.get(z + '/' + (c.x >> (16 - z)) + '/' + (c.y >> (16 - z))); if (m?.mesh && m.ortho) c.photo = m; } // vraie couleur des toits
+      if (c.roofU) { const n = c.photo; c.roofU.uCol.value = n ? n.tex[0] : null; n ? c.roofU.uBoxO.value.set(n.mesh.position.x, n.mesh.position.z, 1 / n.w, 1) : c.roofU.uBoxO.value.set(0, 0, 0, 0); }
       if (n?.mesh) { const u = n.mesh.material.userData.u, on = full ? c.maskTex : null; if (u.mask !== on) { u.mask = on; u.box = on ? new THREE.Vector4(c.ox, c.oz, 1 / c.s, 0) : null; if (u.sh) { u.sh.uniforms.uCity.value = on ? 1 : 0; u.sh.uniforms.uMask.value = on; if (on) u.sh.uniforms.uBox.value.copy(u.box); } } }
     }
   }
@@ -77,12 +79,13 @@ export class World {
     const old = c.group, G = new THREE.Group(), M = this.M; G.position.set(d.ox, 0, d.oz); c.ox = d.ox; c.oz = d.oz; c.s = d.s; this.cc = d.cc || this.cc;
     let mask = null; if (d.mask) { mask = new THREE.DataTexture(new Uint8Array(d.mask.buffer), 512, 512, THREE.RGBAFormat); mask.magFilter = THREE.LinearFilter; mask.minFilter = THREE.LinearMipmapLinearFilter; mask.generateMipmaps = true; mask.needsUpdate = true; }
     const none = this.noMask ??= (() => { const t = new THREE.DataTexture(new Uint8Array([0, 60, 0, 255]), 1, 1); t.needsUpdate = true; return t; })();
-    const add = (g, m, o = {}) => { const h = new THREE.Mesh(g, m); h.castShadow = !!o.cast; h.receiveShadow = o.recv !== false; if (o.chunk) perChunk(h, mask || none, d.ox, d.oz, d.s); (o.to || G).add(h); return h; };
+    const add = (g, m, o = {}) => { const h = new THREE.Mesh(g, m); h.castShadow = !!o.cast; h.receiveShadow = o.recv !== false; if (o.chunk) { h.material = chunkMat(m, o.chunk); h.userData.ownMat = true; } (o.to || G).add(h); return h; };
+    const CU = { uMask: { value: mask || none }, uBox: { value: new THREE.Vector4(d.ox, d.oz, 1 / d.s, 0) } }, PH = c.roofU = { uCol: { value: null }, uBoxO: { value: new THREE.Vector4() } };
     const BA = [['uv', 'uv', 2], ['aW', 'w', 4], ['aC', 'c', 4, true]];
-    const wm = d.wall.n ? add(this.geo(d.wall, BA), M.wall, { cast: !lod, chunk: 1 }) : null; if (d.roof.n) add(this.geo(d.roof, BA), M.roof, { cast: !lod }); const rm = d.rail ? add(this.geo(d.rail, BA), M.rail) : null; let sm = null;
+    const wm = d.wall.n ? add(this.geo(d.wall, BA), M.wall, { cast: !lod, chunk: CU }) : null; if (d.roof.n) add(this.geo(d.roof, BA), M.roof, { cast: !lod, chunk: PH }); const rm = d.rail ? add(this.geo(d.rail, BA), M.rail) : null; let sm = null;
     if (lod === 0) {
       const gr = new THREE.Group(); G.add(gr); c.nextGround = gr;
-      if (d.ground.n) add(this.geo(d.ground, [['aK', 'k', 1]]), M.ground, { chunk: 1, to: gr }); if (d.marks) add(this.geo(d.marks, [['aK', 'k', 1]]), M.marks, { chunk: 1, to: gr }).renderOrder = 1;
+      if (d.ground.n) add(this.geo(d.ground, [['aK', 'k', 1]]), M.ground, { chunk: CU, to: gr }); if (d.marks) add(this.geo(d.marks, [['aK', 'k', 1]]), M.marks, { chunk: CU, to: gr }).renderOrder = 1;
       if (d.water) { const w = add(this.geo(d.water, []), M.water, { to: gr }); w.castShadow = false; }
       this.props(G, d, add); if (d.signs.length) sm = signAtlas(G, d, U);
       const cg = new EdgeGrid(16); for (let i = 0; i < d.edges.length; i += 4) cg.add(d.edges[i], d.edges[i + 1], d.edges[i + 2], d.edges[i + 3], 0);
@@ -113,7 +116,7 @@ export class World {
     const n = MAX.map(() => [0, 0, 0, 0]); for (const [d, p] of L) { let l = d < 40 ? 0 : d < 105 ? 1 : 2; while (l < 3 && n[l][p.k] >= MAX[l][p.k]) l++; if (l > 2) continue; const h = this.pool[l][p.k], i = n[l][p.k]++; h.instanceMatrix.array.set(p.m, i * 16); h.instanceColor.array.set([p.c.r, p.c.g, p.c.b], i * 3); }
     this.pool.forEach((L, l) => L.forEach((h, k) => { h.count = n[l][k]; for (const a of [h.instanceMatrix, h.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, h.count * a.itemSize); a.needsUpdate = true; } }));
   }
-  freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry)) { if (!o.isInstancedMesh) o.geometry.dispose(); else o.geometry.deleteAttribute?.('aSeed'); } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
+  freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.userData.ownMat) o.material.dispose(); if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry)) { if (!o.isInstancedMesh) o.geometry.dispose(); else o.geometry.deleteAttribute?.('aSeed'); } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
   free(c) { c.dead = true; this.carsDirty = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); }
 
   cellAt(x, z) { const [a, b] = this.f.tileAt(16, x, z); return this.cells.get(Math.floor(a) + '/' + Math.floor(b)); }

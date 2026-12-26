@@ -12,8 +12,9 @@ const FOG = `{float fd=length(vViewPosition);float ff=1.-exp(-fd*uFog-pow(fd*uFo
 
 // Ajoute des morceaux de shader à un matériau standard
 export function patch(mat, o = {}) {
+  mat.opt = o;
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U, o.uniforms || {}); mat.userData.sh = sh;
+    Object.assign(sh.uniforms, U, o.uniforms || {});
     sh.vertexShader = (o.vhead || '') + '\n' + sh.vertexShader; let v = sh.vertexShader, f = HEAD + (o.fhead || '') + '\n' + sh.fragmentShader;
     if (o.vhead) v = 'uniform float uTime,uSeason;\n' + v;
     for (const [k, c] of Object.entries(o.v || {})) v = v.replace(`#include <${k}>`, `#include <${k}>\n${c}`);
@@ -26,7 +27,8 @@ export const plain = (p, key = 'plain') => patch(new THREE.MeshStandardMaterial(
 // carrosserie teintée par instance ; vitres, pneus et feux gardent leur couleur
 export const carMaterial = () => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3, metalness: .25 }), { key: 'car', v: { color_vertex: '#if defined(USE_INSTANCING_COLOR)&&defined(USE_COLOR)\nif(color.r<.86)vColor.rgb=color;\n#endif' } });
 // uniformes propres à chaque morceau de ville (masque du sol)
-export function perChunk(mesh, mask, ox, oz, s) { mesh.onBeforeRender = (r, sc, c, g, m) => { const u = m.userData.sh?.uniforms; if (u?.uMask) { u.uMask.value = mask; u.uBox.value.set(ox, oz, 1 / s, 0); m.uniformsNeedUpdate = true; } }; }
+// (three.js ne renvoie pas ces valeurs entre deux objets de même matériau : chaque morceau a donc sa copie, le programme GPU reste partagé)
+export const chunkMat = (m, uniforms) => patch(m.clone(), { ...m.opt, uniforms: { ...m.opt.uniforms, ...uniforms } });
 const chunkU = () => ({ uMask: { value: null }, uBox: { value: new THREE.Vector4() } });
 const WP = { vhead: 'varying vec3 vW;\n', v: { worldpos_vertex: '#if !defined(USE_ENVMAP)&&!defined(DISTANCE)&&!defined(USE_SHADOWMAP)\nvec4 worldPosition=modelMatrix*vec4(transformed,1.);\n#endif\nvW=(modelMatrix*vec4(transformed,1.)).xyz;' } };
 
@@ -103,7 +105,7 @@ export function makeMaterials(q) {
         vec2 mu=((vW+N*2.2).xz-uBox.xy)*uBox.z;float lm=texture2D(uMask,clamp(mu,0.,1.)).g;lampW=uLampC*lm*uNight*(smoothstep(12.,2.5,vU.y)*1.3+.1)+uLampC*.018*uNight;
         c=mix(c,c*.72,uWet*.6*(1.-gl));diffuseColor.rgb=mix(c,vec3(.42,.47,.5)*(st==5?wc*2.4:vec3(1.)),gl);
         if(vP.z>0.){float ly=floor(vP.x);vec2 pu=vec2(vP.x-ly+clamp(vU.x,0.,L)*vP.z,vP.y+max(vU.y,0.)*vP.w);vec4 ph=texture(uPh,vec3(pu,ly));float k=smoothstep(.45,.85,ph.a);vec3 pc=ph.rgb/max(ph.a,.02);float lu=dot(pc,vec3(.3,.59,.11));gl*=1.-k;dH*=1.-k;gR=mix(gR,mix(.45,.9,smoothstep(.02,.14,lu)),k);
-          vec2 wq=vec2(floor(vU.x/2.1),floor(vU.y/3.1));float on=step(h21(wq+sd),uLit*.9)*smoothstep(.09,.03,lu)*step(.6,vU.y);inter=mix(inter,vec3(1.,.7,.4)*(.18+.35*h21(wq*1.3+sd))*on*uNight,k);diffuseColor.rgb=mix(diffuseColor.rgb,pc*mix(1.,.8,uWet*.5),k);}`,
+          if(uNight>.01){vec4 bl=textureLod(uPh,vec3(pu,ly),4.5);float bu=dot(bl.rgb/max(bl.a,.02),vec3(.3,.59,.11));vec2 wp=vec2(vU.x/2.6,vU.y/3.1),wq=floor(wp),wf=abs(fract(wp)-.5);float sh=smoothstep(3.9,3.1,vU.y)*smoothstep(.3,.8,vU.y),on=mix(step(h21(wq+sd),uLit*.7)*smoothstep(.5,.34,max(wf.x,wf.y)),.75,sh)*smoothstep(mix(.10,.16,sh),mix(.045,.05,sh),bu);inter=mix(inter,mix(vec3(1.,.68,.36),vec3(1.,.82,.6),sh)*(pc*2.6+.035)*(.6+.8*h21(wq*1.3+sd))*on*uNight,k);}else inter*=1.-k;diffuseColor.rgb=mix(diffuseColor.rgb,pc*mix(1.,.8,uWet*.5),k);}`,
       roughnessmap_fragment: 'roughnessFactor=gR;', metalnessmap_fragment: 'metalnessFactor=gl*(st==5?.75:.32);',
       normal_fragment_maps: `{vec3 Nw=normalize(N-(Rt*dH.x+vec3(0.,1.,0.)*dH.y)*1.6*step(.5,abs(1.-abs(N.y))));if(gl>.5){vec2 j=vec2(h21(id+sd),h21(id+sd+7.))-.5;Nw=normalize(N+Rt*j.x*.03+vec3(0.,1.,0.)*j.y*.02);}normal=normalize((viewMatrix*vec4(Nw,0.)).xyz);}`,
       emissivemap_fragment: 'totalEmissiveRadiance+=inter+diffuseColor.rgb*lampW*(1.-gl);',
@@ -112,9 +114,9 @@ export function makeMaterials(q) {
   });
   // toits
   M.roof = patch(new THREE.MeshStandardMaterial(), {
-    key: 'roof', uniforms: { uRT: { value: rt } }, vhead: 'attribute vec4 aW;attribute vec4 aC;flat varying float vK;flat varying vec4 vC;varying vec2 vU;\n' + WP.vhead, v: { begin_vertex: 'vK=aW.x;vC=aC;vU=uv;', ...WP.v },
-    fhead: `precision highp sampler2DArray;flat varying float vK;flat varying vec4 vC;varying vec2 vU;varying vec3 vW;uniform sampler2DArray uRT;float gH,gR;${bump}`,
-    f: { map_fragment: `int k=int(vK+.5);vec4 t=texture(uRT,vec3(vU*(k==3||k==4?.3:.5),vK));float ma=texture2D(uNoise,vU*.03+vC.a*7.).r;vec3 c=pow(vC.rgb,vec3(2.2))*t.r*1.5*mix(.72,1.18,ma);gH=t.a;gR=k==2?.42:.86;c*=mix(1.,.6,uWet);gR=mix(gR,.35,uWet);c=mix(c,vec3(.86,.89,.93),max(uSnow,smoothstep(uSnowL-160.,uSnowL+160.,vW.y))*step(.5,abs(normalize(cross(dFdx(vW),dFdy(vW))).y)));diffuseColor.rgb=c;`, roughnessmap_fragment: 'roughnessFactor=gR;', metalnessmap_fragment: 'metalnessFactor=k==2?.5:0.;', normal_fragment_maps: 'normal=bumpN(normal,-vViewPosition,gH,.03*(1.-smoothstep(30.,110.,length(vViewPosition))));' },
+    key: 'roof', uniforms: { uRT: { value: rt }, uCol: { value: null }, uBoxO: { value: new THREE.Vector4() } }, vhead: 'attribute vec4 aW;attribute vec4 aC;flat varying float vK;flat varying vec4 vC;varying vec2 vU;\n' + WP.vhead, v: { begin_vertex: 'vK=aW.x;vC=aC;vU=uv;', ...WP.v },
+    fhead: `precision highp sampler2DArray;flat varying float vK;flat varying vec4 vC;varying vec2 vU;varying vec3 vW;uniform sampler2DArray uRT;uniform sampler2D uCol;uniform vec4 uBoxO;float gH,gR;${bump}`,
+    f: { map_fragment: `int k=int(vK+.5);vec4 t=texture(uRT,vec3(vU*(k==3||k==4?.3:.5),vK));float ma=texture2D(uNoise,vU*.03+vC.a*7.).r;vec3 c=pow(vC.rgb,vec3(2.2))*t.r*1.5*mix(.72,1.18,ma);float up=step(.3,abs(normalize(cross(dFdx(vW),dFdy(vW))).y));if(uBoxO.w>.5&&up>0.){float far=smoothstep(50.,260.,length(vW-cameraPosition));vec3 oc=texture2D(uCol,clamp((vW.xz-uBoxO.xy)*uBoxO.z,0.,1.),mix(3.,0.,far)).rgb;c=mix(c,oc*1.25*mix(clamp(t.r*1.5,.6,1.25),1.,far),.88);}gH=t.a;gR=k==2?.42:.86;c*=mix(1.,.6,uWet);gR=mix(gR,.35,uWet);c=mix(c,vec3(.86,.89,.93),max(uSnow,smoothstep(uSnowL-160.,uSnowL+160.,vW.y))*step(.5,abs(normalize(cross(dFdx(vW),dFdy(vW))).y)));diffuseColor.rgb=c;`, roughnessmap_fragment: 'roughnessFactor=gR;', metalnessmap_fragment: 'metalnessFactor=k==2?.5:0.;', normal_fragment_maps: 'normal=bumpN(normal,-vViewPosition,gH,.03*(1.-smoothstep(30.,110.,length(vViewPosition))));' },
   });
   // garde-corps
   M.rail = patch(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .5 }), {
