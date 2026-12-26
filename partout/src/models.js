@@ -75,6 +75,16 @@ export function simpleCar(kind, near = false) { // voiture garée ou en circulat
   return fin(G);
 }
 
+export function tinyCar(kind) { // voiture lointaine : silhouette extrudée, une centaine de triangles
+  const B = BODY[kind], hl = B.L / 2, W = B.W / 2, V = [], C = [], tri = (a, b, c, k) => { V.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(k.r, k.g, k.b); }, K = c => new THREE.Color(c), pt = K('#f2f2f2'), gl = K('#0d1114'), bk = K('#101113');
+  const ex = (P, w, side, rim) => { for (const s of [-1, 1]) for (let i = 1; i + 1 < P.length; i++) { const t = [P[0], P[i], P[i + 1]].map(([x, y]) => [x, y, s * w(y)]); tri(...(s > 0 ? t : t.reverse()), side); } P.forEach((a, i) => { const b = P[(i + 1) % P.length], q = (p, s) => [p[0], p[1], s * w(p[1])], k = rim(i); tri(q(b, -1), q(b, 1), q(a, 1), k); tri(q(b, -1), q(a, 1), q(a, -1), k); }); };
+  ex([[-hl, .3], [hl, .3], [hl, B.nose], [B.roof[B.roof.length - 1][0], B.hood], [-hl, B.belt + .03]], () => W * .96, pt, () => pt);
+  const R = B.roof, f = R[R.length - 1][0], r = R[0][0], top = [R[2][0], R[R.length - 2][0]]; ex([[r, B.belt], [f, B.belt], [top[1], B.H - .06], [top[0], B.H - .04]], y => W * (y > B.belt + .1 ? .7 : .9), gl, i => i === 2 ? pt : gl);
+  for (const a of B.ax) for (const s of [-1, 1]) { const n = 6, z = s * W * .98, p = i => [a + Math.cos(i / n * 6.2832) * B.r, B.r + Math.sin(i / n * 6.2832) * B.r, z]; for (let i = 1; i + 1 < n; i++) { const t = [p(0), p(i), p(i + 1)]; tri(...(s > 0 ? t : t.reverse()), bk); } }
+  for (const s of [-1, 1]) for (const [x, c] of [[hl + .02, '#e8e8e2'], [-hl - .02, '#8e1212']]) { const y = B.nose - .08, z = s * W * .7, q = [[x, y, z - .16], [x, y, z + .16], [x, y + .13, z + .16], [x, y + .13, z - .16]]; const o = x > 0 ? [0, 3, 2, 1] : [0, 1, 2, 3]; tri(q[o[0]], q[o[1]], q[o[2]], K(c)); tri(q[o[0]], q[o[2]], q[o[3]], K(c)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); return g;
+}
+
 /* ---------- arbres ---------- */
 export function treeGeo(type, lod) {
   const P = [], N = [], UVs = [], L = [], I = [], C = [0, 5.9, 0], r3 = (i, k) => hash(i, k, type + 11); let v = 0;

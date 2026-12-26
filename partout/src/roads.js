@@ -154,7 +154,7 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
   let green = base.areas.filter(a => a.k > 0 && GR.test(a.c) && hitBox(a.poly[0], 0, B, 2)).flatMap(a => a.poly.map(toC));
   green = green.length ? diff(diff(union(green), [...hard, ...dirt]), [...side, ...plaza, ...way, ...water]) : [];
   const lay = (p, dy, k, e) => { if (p.length) for (const poly of polysOf(bool(CL.ClipType.ctIntersection, p, box))) drape(G, poly, dem, dy, k, e); };
-  lay(asph, 0, K.ASPHALT); lay(pave, 0, K.COBBLE); lay(dirt, 0.01, K.GRAVEL); lay(side, 0.13, K.SIDEWALK); lay(plaza, 0.03, K.PAVER); lay(way, 0.02, K.ASPHALT2); lay(green, 0.05, K.GRASS);
+  lay(off(asph, .14), 0, K.ASPHALT); lay(off(pave, .12), .005, K.COBBLE); lay(dirt, 0.01, K.GRAVEL); lay(side, 0.13, K.SIDEWALK); lay(off(plaza, .12), 0.03, K.PAVER); lay(off(way, .1), 0.02, K.ASPHALT2); lay(green, 0.05, K.GRASS);
   // bordures : liseré granit + face verticale
   if (side.length) {
     const rim = inter(diff(off(hard, 0.17), hard), side); lay(rim, 0.137, K.KERB, 20);

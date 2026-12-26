@@ -2,20 +2,19 @@
 import * as THREE from '../vendor/three.js';
 import { Dem } from './dem.js';
 import { hash, clamp } from './geo.js';
-import { perChunk, plain, patch, U } from './materials.js';
-import { treeGeo, propGeos, simpleCar } from './models.js';
+import { perChunk, plain, patch, U, carMaterial } from './materials.js';
+import { treeGeo, propGeos, simpleCar, tinyCar } from './models.js';
 import { EdgeGrid } from './buildings.js';
 import { signAtlas } from './signs.js';
 
 const CARCOL = ['#c9cbcc', '#8b8f93', '#1d1f22', '#f1f1ee', '#3b4650', '#7a1f1f', '#27446b', '#5b5f58', '#b7a88c', '#e7e7e3', '#2a2c2f', '#596b78'];
-const KINDS = ['hatch', 'suv', 'sedan', 'hatch', 'van'];
 
 export class World {
   constructor(frame, scene, M, q, release, imagery) {
     this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, 13); this.cells = new Map(); this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
     this.root = new THREE.Group(); scene.add(this.root); this.seq = 0; this.wait = new Map(); this.busy = []; this.queue = []; this.bm = { drop: 0 };
     this.workers = Array.from({ length: q.workers }, () => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.load = 0; w.onmessage = e => { const { id, r, err } = e.data, p = this.wait.get(id); if (!p) return; this.wait.delete(id); w.load--; err ? p.no(err) : p.ok(r); }; w.onerror = e => this.errors.push('worker ' + e.message); w.postMessage({ id: 0, type: 'init', lat: frame.lat, lon: frame.lon, release, imagery }); return w; });
-    this.trees = [0, 1].map(l => [0, 1, 2, 3].map(t => treeGeo(t, l))); this.cars = KINDS.slice(0, 3).concat('van').map(k => simpleCar(k)); this.fine = this.cars.map((_, k) => simpleCar(['hatch', 'suv', 'sedan', 'van'][k], true)); this.pool = null; this.clear = null; this.carMat = plain({ vertexColors: true, roughness: .32, metalness: .25 }, 'car'); this.propMat = plain({ vertexColors: true, roughness: .7, metalness: .1 }, 'prop'); this.headMat = plain({ color: 0xfff2dc, roughness: .4 }, 'lampHead');
+    this.trees = [0, 1].map(l => [0, 1, 2, 3].map(t => treeGeo(t, l))); const CK = ['hatch', 'suv', 'sedan', 'van']; this.carGeo = [CK.map(k => simpleCar(k, true)), CK.map(k => simpleCar(k)), CK.map(k => tinyCar(k))]; this.carMat = carMaterial(); this.pool = null; this.clear = null; this.propMat = plain({ vertexColors: true, roughness: .7, metalness: .1 }, 'prop'); this.headMat = plain({ color: 0xfff2dc, roughness: .4 }, 'lampHead');
     const L = M.leaves; this.leafDepth = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: .4, side: THREE.DoubleSide }), { key: 'leafDepth' });
     this.leafDepth.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uL: { value: M.textures.fol }, uSeason: U.uSeason }); sh.vertexShader = 'attribute vec4 aL;varying vec3 vQ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ=vec3(uv,aL.x);').replace('#include <uv_vertex>', '#include <uv_vertex>'); sh.fragmentShader = 'precision highp sampler2DArray;uniform sampler2DArray uL;uniform float uSeason;varying vec3 vQ;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', 'float ly=vQ.z;if(ly>-.5){if(ly<.5&&uSeason>.75)ly=1.;if(texture(uL,vec3(vQ.xy,ly)).a<.4)discard;}'); };
     this.leafDepth.customProgramCacheKey = () => 'leafDepth';
@@ -74,7 +73,7 @@ export class World {
 
   geo(d, attrs) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.nr, 4, true)); for (const [n, k, s, nm] of attrs) g.setAttribute(n, new THREE.BufferAttribute(d[k], s, nm)); g.setIndex(new THREE.BufferAttribute(d.i, 1)); return g; }
   buildCell(c, d, lod) {
-    if (this.clear && d.cars?.length) { const o = []; for (let i = 0; i < d.cars.length; i += 5) if (Math.hypot(d.cars[i] - this.clear[0], d.cars[i + 2] - this.clear[1]) > 6.5) o.push(...d.cars.slice(i, i + 5)); d.cars = o; }
+    if (this.clear && d.cars?.length) { const o = []; for (let i = 0; i < d.cars.length; i += 5) if (Math.hypot(d.cars[i] - this.clear[0], d.cars[i + 2] - this.clear[1]) > 11) o.push(...d.cars.slice(i, i + 5)); d.cars = o; }
     const old = c.group, G = new THREE.Group(), M = this.M; G.position.set(d.ox, 0, d.oz); c.ox = d.ox; c.oz = d.oz; c.s = d.s; this.cc = d.cc || this.cc;
     let mask = null; if (d.mask) { mask = new THREE.DataTexture(new Uint8Array(d.mask.buffer), 512, 512, THREE.RGBAFormat); mask.magFilter = THREE.LinearFilter; mask.minFilter = THREE.LinearMipmapLinearFilter; mask.generateMipmaps = true; mask.needsUpdate = true; }
     const none = this.noMask ??= (() => { const t = new THREE.DataTexture(new Uint8Array([0, 60, 0, 255]), 1, 1); t.needsUpdate = true; return t; })();
@@ -103,20 +102,19 @@ export class World {
   inst(G, g, mat, a, st, d, cast, tint) { const n = a.length / st, h = new THREE.InstancedMesh(g, mat, n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), c = new THREE.Color(); for (let i = 0; i < n; i++) { q.setFromAxisAngle(Y, a[i * st + 3]); h.setMatrixAt(i, m.compose(v.set(a[i * st] - d.ox, a[i * st + 1], a[i * st + 2] - d.oz), q, s)); if (tint) h.setColorAt(i, c.set(tint(a[i * st + 4]))); } h.castShadow = cast; h.receiveShadow = true; G.add(h); return h; }
   props(G, d) {
     this.pg ??= propGeos(d.cc); for (const k in d.props) if (this.pg[k]) { this.inst(G, this.pg[k], this.propMat, d.props[k], 4, d, true); if (k === 'lamp') this.inst(G, this.pg.lampHead, this.headMat, d.props[k], 4, d, false); }
-    const by = [[], [], [], []]; for (let i = 0; i < d.cars.length; i += 5) { const h = d.cars[i + 4], k = h < .5 ? 0 : h < .74 ? 1 : h < .93 ? 2 : 3; by[k].push(...d.cars.slice(i, i + 5)); } G.userData.park = []; by.forEach((a, k) => { if (!a.length) return; const tint = h => k === 3 ? '#ecebe6' : CARCOL[Math.floor((h * 97) % 1 * CARCOL.length)], m = this.inst(G, this.cars[k], this.carMat, a, 5, d, true, tint); for (let i = 0; i < a.length; i += 5) G.userData.park.push({ x: a[i], y: a[i + 1], z: a[i + 2], a: a[i + 3], k, m, i: i / 5, c: tint(a[i + 4]) }); });
+    const P = []; for (let i = 0; i < d.cars.length; i += 5) { const h = d.cars[i + 4], k = h < .5 ? 0 : h < .74 ? 1 : h < .93 ? 2 : 3, a = d.cars[i + 3], c = Math.cos(a), s = Math.sin(a), [x, y, z] = [d.cars[i], d.cars[i + 1], d.cars[i + 2]]; P.push({ x, z, k, m: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1], c: new THREE.Color(k === 3 ? '#ecebe6' : CARCOL[Math.floor((h * 97) % 1 * CARCOL.length)]) }); } G.userData.park = P; this.carsDirty = true;
   }
-  // voitures garées proches : remplacées par le modèle détaillé
+  // voitures garées : trois niveaux de détail selon la distance, regroupées par modèle
   detail(px, pz) {
-    const N = 14, m = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), nil = new THREE.Matrix4().makeScale(0, 0, 0), C = new THREE.Color();
-    if (!this.pool) { this.pool = this.fine.map(g => { const h = new THREE.InstancedMesh(g, this.carMat, N); h.setColorAt(0, C); h.count = 0; h.castShadow = h.receiveShadow = true; h.frustumCulled = false; this.root.add(h); return h; }); this.shown = new Set(); }
-    const L = []; for (const c of this.cells.values()) if (c.group && c.lod === 0 && c.d < 60) for (const p of c.group.userData.park || []) { const d = Math.hypot(p.x - px, p.z - pz); if (d < 48) L.push([d, p]); } L.sort((a, b) => a[0] - b[0]);
-    const now = new Set(), n = [0, 0, 0, 0]; for (const [, p] of L) if (n[p.k] < N) { n[p.k]++; now.add(p); }
-    const put = (p, on) => { p.m.setMatrixAt(p.i, on ? m.compose(v.set(p.x - p.m.parent.position.x, p.y, p.z - p.m.parent.position.z), q.setFromAxisAngle(Y, p.a), one) : nil); p.m.instanceMatrix.needsUpdate = true; };
-    let ch = now.size !== this.shown.size; for (const p of this.shown) if (!now.has(p)) { ch = true; if (p.m.parent) put(p, true); } for (const p of now) if (!this.shown.has(p)) { ch = true; put(p, false); } if (!ch) return; this.shown = now; const i = [0, 0, 0, 0];
-    for (const p of now) { const h = this.pool[p.k]; h.setMatrixAt(i[p.k], m.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(Y, p.a), one)); h.setColorAt(i[p.k]++, C.set(p.c)); } this.pool.forEach((h, k) => { h.count = i[k]; h.instanceMatrix.needsUpdate = true; h.instanceColor.needsUpdate = true; });
+    const MAX = [[10, 6, 6, 4], [110, 60, 50, 30], [1100, 560, 460, 200]];
+    if (!this.pool) this.pool = this.carGeo.map((L, l) => L.map((g, k) => { const h = new THREE.InstancedMesh(g, this.carMat, MAX[l][k]); h.setColorAt(0, new THREE.Color()); h.count = 0; h.castShadow = l < 2; h.receiveShadow = l < 2; h.frustumCulled = false; this.root.add(h); return h; }));
+    if (!this.carsDirty && this.dp && Math.hypot(px - this.dp[0], pz - this.dp[1]) < 5) return; this.carsDirty = false; this.dp = [px, pz];
+    const far = Math.min(620, this.q.near + 160), L = []; for (const c of this.cells.values()) if (c.group && c.lod === 0) for (const p of c.group.userData.park || []) { const d = Math.hypot(p.x - px, p.z - pz); if (d < far) L.push([d, p]); } L.sort((a, b) => a[0] - b[0]);
+    const n = MAX.map(() => [0, 0, 0, 0]); for (const [d, p] of L) { let l = d < 40 ? 0 : d < 105 ? 1 : 2; while (l < 3 && n[l][p.k] >= MAX[l][p.k]) l++; if (l > 2) continue; const h = this.pool[l][p.k], i = n[l][p.k]++; h.instanceMatrix.array.set(p.m, i * 16); h.instanceColor.array.set([p.c.r, p.c.g, p.c.b], i * 3); }
+    this.pool.forEach((L, l) => L.forEach((h, k) => { h.count = n[l][k]; for (const a of [h.instanceMatrix, h.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, h.count * a.itemSize); a.needsUpdate = true; } }));
   }
-  freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry) && !this.cars.includes(o.geometry) && !this.fine.includes(o.geometry)) { if (!o.isInstancedMesh) o.geometry.dispose(); else o.geometry.deleteAttribute?.('aSeed'); } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
-  free(c) { c.dead = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); }
+  freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry)) { if (!o.isInstancedMesh) o.geometry.dispose(); else o.geometry.deleteAttribute?.('aSeed'); } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
+  free(c) { c.dead = true; this.carsDirty = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); }
 
   cellAt(x, z) { const [a, b] = this.f.tileAt(16, x, z); return this.cells.get(Math.floor(a) + '/' + Math.floor(b)); }
   // Hauteur et nature du sol sous un point ; y sert à choisir entre le pont et ce qui passe dessous

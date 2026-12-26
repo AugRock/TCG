@@ -29,12 +29,15 @@ if (Pq.has('lat')) S.place = { lat: +Pq.get('lat'), lon: +Pq.get('lon'), name: P
 
 let E, M, W, car, traffic, frame, release, sound = new Sound(), nav = [], t0 = performance.now(), T = 0, spawned = false, boot = 0;
 const WX = { live: 'Celle de là-bas', clear: 'Beau', clouds: 'Couvert', rain: 'Pluie', snow: 'Neige' }, WXV = { clear: { cloud: .15, rain: 0, snow: 0, fog: 0, ground: 0 }, clouds: { cloud: .95, rain: 0, snow: 0, fog: .02, ground: 0 }, rain: { cloud: 1, rain: .8, snow: 0, fog: .06, ground: 0 }, snow: { cloud: .9, rain: 0, snow: .8, fog: .12, ground: .95 } };
-const TM = { live: 'Maintenant', 8.6: 'Matin', 13: 'Midi', 17.2: 'Fin de journée', 21.5: 'Nuit' };
+const TM = { live: 'Maintenant', 8.6: 'Matin', 13.01: 'Midi', 17.2: 'Fin de journée', 21.5: 'Nuit' };
 
 function sky() {
   const now = Date.now(); let ms = now; if (S.time !== 'live') { const d = new Date(now + S.off * 1e3); ms = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + S.time * 36e5 - S.off * 1e3; }
   E.setSky(ms, S.place.lat, S.place.lon, S.wx === 'live' ? S.live : WXV[S.wx] || S.live); const d = new Date(ms + S.off * 1e3), mo = (d.getUTCMonth() + d.getUTCDate() / 31 + (S.place.lat < 0 ? 6 : 0)) % 12, la = Math.abs(S.place.lat);
-  U.uSeason.value = Pq.has('season') ? +Pq.get('season') : la < 28 ? 0 : mo >= 10.6 || mo < 3.1 ? 1 : mo > 8.6 ? clamp((mo - 8.6) / 2, .1, .75) : 0; const hh = d.getUTCHours(); U.uLit.value = hh >= 17 && hh < 23 ? .46 : hh < 1 || hh === 23 ? .3 : hh < 6 ? .08 : .3;
+  const med = la > 28 && la < 44 && S.place.lon > -10 && S.place.lon < 42;
+  const win = (1 + Math.cos((mo - .8) / 12 * 6.2832)) / 2, T0 = [[0, 5000], [30, 5200], [45, 3100], [60, 1600], [72, 500], [90, 0]]; let sl = 0; for (let i = 1; i < T0.length; i++) if (la <= T0[i][0]) { sl = lerp(T0[i - 1][1], T0[i][1], (la - T0[i - 1][0]) / (T0[i][0] - T0[i - 1][0])); break; } sl -= win * 1750 * smooth(12, 45, la);
+  U.uSnowL.value = S.temp !== null && !S.live.ground ? Math.max(sl, (car?.y || 0) + 150) : Math.max(sl, la < 57 ? 500 : 60);
+  U.uSeason.value = Pq.has('season') ? +Pq.get('season') : la < 28 || med ? 0 : mo >= 10.6 || mo < 3.1 ? 1 : mo > 8.6 ? clamp((mo - 8.6) / 2, .1, .75) : 0; const hh = d.getUTCHours(); U.uLit.value = hh >= 17 && hh < 23 ? .46 : hh < 1 || hh === 23 ? .3 : hh < 6 ? .08 : .3;
   const tx = `${String(hh).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; $('now').textContent = tx + (S.temp !== null && S.wx === 'live' && S.time === 'live' ? ` · ${S.temp}°, ${S.label}` : '');
 }
 async function go(p, drive) {
@@ -69,7 +72,7 @@ function credits() { const a = providersAt(S.place.lat, S.place.lon)[0]; $('cred
 const K = {}, inp = { steer: 0, thr: 0, brk: 0, hand: 0 }, tc = { s: 0, g: 0, b: 0 }; addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; K[e.code] = 1; if (S.mode === 'drive') { if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.repeat) return; ({ KeyC: () => act('cam'), KeyT: () => act('time'), KeyM: () => act('wx'), KeyV: () => $('real').click(), KeyR: () => spawn(car.x, car.z), Escape: () => act('menu') })[e.code]?.(); } }); addEventListener('keyup', e => { K[e.code] = 0; }); addEventListener('blur', () => { for (const k in K) K[k] = 0; });
 function read() { const kb = (...c) => c.some(k => K[k]) ? 1 : 0; let s = kb('ArrowRight', 'KeyD') - kb('ArrowLeft', 'KeyA', 'KeyQ'), g = kb('ArrowUp', 'KeyW', 'KeyZ'), b = kb('ArrowDown', 'KeyS'), h = kb('Space'); const p = navigator.getGamepads?.().find?.(q => q?.connected); if (p) { const a = p.axes[0]; if (Math.abs(a) > .08) s = Math.sign(a) * ((Math.abs(a) - .08) / .92) ** 1.4; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); h ||= p.buttons[0]?.pressed ? 1 : 0; } if (tc.s) s = tc.s; inp.steer = clamp(s, -1, 1); inp.thr = Math.max(g, tc.g); inp.brk = Math.max(b, tc.b); inp.hand = h; if (S.auto) Object.assign(inp, S.auto(car)); }
 function act(a) {
-  if (a === 'menu') { S.mode = 'menu'; document.body.classList.add('menu'); $('hud').hidden = true; orbit = 0; } if (a === 'cam') { S.cam = (S.cam + 1) % 4; camInit = true; } if (a === 'time') { const o = ['live', 8.6, 13, 17.2, 21.5]; S.time = o[(o.indexOf(S.time) + 1) % o.length]; sky(); toast(TM[S.time]); } if (a === 'wx') { const o = Object.keys(WX); S.wx = o[(o.indexOf(S.wx) + 1) % o.length]; sky(); toast('Météo : ' + WX[S.wx].toLowerCase()); }
+  if (a === 'menu') { S.mode = 'menu'; document.body.classList.add('menu'); $('hud').hidden = true; orbit = 0; } if (a === 'cam') { S.cam = (S.cam + 1) % 4; camInit = true; } if (a === 'time') { const o = ['live', 8.6, 13.01, 17.2, 21.5]; S.time = o[(o.indexOf(S.time) + 1) % o.length]; sky(); toast(TM[S.time]); } if (a === 'wx') { const o = Object.keys(WX); S.wx = o[(o.indexOf(S.wx) + 1) % o.length]; sky(); toast('Météo : ' + WX[S.wx].toLowerCase()); }
 }
 function toast(t) { const k = $('keys'); k.textContent = t; k.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => k.style.opacity = 0, 2200); }
 document.querySelectorAll('nav [data-a]').forEach(b => b.onclick = () => { act(b.dataset.a); b.blur(); });

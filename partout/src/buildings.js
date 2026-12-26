@@ -66,7 +66,8 @@ export function segDist(px, pz, ax, az, bx, bz) {
 }
 
 // Prépare tous les bâtiments d'une tuile : mitoyenneté, hauteur, style, couleurs.
-export function prepare(list, cc, lat) {
+export function prepare(list, cc, lat, lon = 0) {
+  const west = NAM.has(cc) && lon < -104 && lon > -170;
   const grid = new EdgeGrid();
   list.forEach((b, bi) => { const r = b.ring; for (let i = 0; i < r.length; i++) { const a = r[i], c = r[(i + 1) % r.length]; grid.add(a[0], a[1], c[0], c[1], bi); } });
   // statistiques locales : hauteur et toiture des bâtiments renseignés autour
@@ -124,6 +125,7 @@ export function prepare(list, cc, lat) {
     else if (b.mat === 'brick') style = S.BRICK;
     else if (est > 11) style = NAM.has(cc) ? (s < 0.5 ? S.BRICK : S.PANEL) : s < 0.5 ? S.PANEL : S.BALCONY;
     else if (ASIA.has(cc)) style = est > 6 ? (s < 0.4 ? S.GLASS : S.PANEL) : S.ASIA;
+    else if (west && !office && est < 7) style = s < .5 || home ? S.SIDING : S.RENDER;
     else if (NAM.has(cc)) style = home || (!c && att < 0.15 && b.A < 300) ? S.SIDING : office && s < 0.35 ? S.GLASS : S.BRICK;
     else if (BRICKS.has(cc)) style = office && est > 4 && s < 0.4 ? S.GLASS : civic ? S.STONE : S.BRICK;
     else if (home) style = att > 0.25 ? S.CLASSIC : S.HOUSE;
@@ -143,7 +145,7 @@ export function prepare(list, cc, lat) {
       else if (b.part || big || style === S.GLASS || style === S.PANEL || (ASIA.has(cc) && s < 0.8) || est > 8) roof = 'flat';
       else if (church) roof = 'gabled';
       else if (small) roof = c === 'roof' || b.A > 60 ? 'flat' : 'gabled';
-      else if (style === S.BRICK && NAM.has(cc)) roof = 'flat';
+      else if (style === S.BRICK && NAM.has(cc) || west && est > 1.6 && s2 < .75) roof = 'flat';
       else if (style === S.HOUSE || style === S.SIDING || home) roof = s2 < 0.62 ? 'gabled' : 'hipped';
       else if (style === S.CLASSIC || style === S.BRICK || style === S.STONE) {
         const cnt = {}; near(b, q => { for (const k in q.roof) cnt[k] = (cnt[k] || 0) + q.roof[k]; });
@@ -159,7 +161,7 @@ export function prepare(list, cc, lat) {
     // couleur de façade
     col = rgb(b.col) || (b.mat === 'brick' ? pick(PAL.brick, s2) : b.mat === 'concrete' ? pick(PAL.concrete, s2) : null) || pick(
       style === S.HAUSS || style === S.STONE ? PAL.stone : style === S.BRICK ? (NAM.has(cc) ? PAL.brickNY : PAL.brick) : style === S.GLASS ? PAL.glass : style === S.METAL ? PAL.metal : style === S.SIDING ? PAL.siding
-        : style === S.PANEL ? PAL.concrete : style === S.ASIA ? PAL.asia : WARM.has(cc) ? PAL.warm : ['DE', 'AT', 'CZ', 'PL', 'HU', 'SK', 'CH', 'SE', 'NO', 'FI', 'RU', 'UA', 'EE', 'LV', 'LT'].includes(cc) ? PAL.pastel
+        : style === S.PANEL ? PAL.concrete : west && style === S.RENDER ? (s < .75 ? PAL.pastel : PAL.warm) : style === S.ASIA ? PAL.asia : WARM.has(cc) ? PAL.warm : ['DE', 'AT', 'CZ', 'PL', 'HU', 'SK', 'CH', 'SE', 'NO', 'FI', 'RU', 'UA', 'EE', 'LV', 'LT'].includes(cc) ? PAL.pastel
           : style === S.CLASSIC || style === S.HOUSE ? PAL.cream : PAL.modern, s2);
     const j = (hash(b.cx, b.cz, 9) - 0.5) * 14; b.col3 = col.map(v => clamp(Math.round(v + j), 12, 250));
     b.style = style;

@@ -1,15 +1,15 @@
 // Circulation : des voitures suivent le vrai réseau, dans le bon sens, et ralentissent derrière les autres.
 import * as THREE from '../vendor/three.js';
 import { simpleCar } from './models.js';
-import { plain, U } from './materials.js';
+import { carMaterial, U } from './materials.js';
 import { hash, clamp, lerp } from './geo.js';
 import { leftHand } from './roads.js';
 
 const COL = ['#c9cbcc', '#8b8f93', '#1d1f22', '#f1f1ee', '#3b4650', '#7a1f1f', '#27446b', '#e7e7e3', '#596b78', '#a33a2a'], KIND = ['hatch', 'suv', 'sedan', 'van'], LEN = [4.05, 4.45, 4.65, 5];
 export class Traffic {
   constructor(scene, world, max) {
-    this.w = world; this.max = max; this.roads = []; this.ends = new Map(); this.cars = []; const mat = plain({ vertexColors: true, roughness: .3, metalness: .25 }, 'car');
-    this.im = KIND.map(k => { const m = new THREE.InstancedMesh(simpleCar(k), mat, Math.max(1, max)); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, new THREE.Color()); scene.add(m); return m; });
+    this.w = world; this.max = max; this.roads = []; this.ends = new Map(); this.cars = []; const mat = carMaterial();
+    this.im = KIND.map(k => { const m = new THREE.InstancedMesh(simpleCar(k, true), mat, Math.max(1, max)); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.setColorAt(0, new THREE.Color()); scene.add(m); return m; });
     const lg = new THREE.PlaneGeometry(.34, .16).rotateY(Math.PI / 2); this.li = [['#fff1d6', 1, .7], ['#ff2414', -1, .9]].map(([c, s, y]) => { const m = new THREE.InstancedMesh(lg.clone().rotateY(s > 0 ? 0 : Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(s > 0 ? 5 : 3), fog: false }), Math.max(1, max * 2)); m.count = 0; m.frustumCulled = false; scene.add(m); return { m, s, y }; });
   }
   add(nav) { for (const r of nav.roads) if (r.drive && !r.tun && r.rank >= 3 && r.sub !== 'driveway' && r.sub !== 'parking_aisle' && r.p.length >= 4) { const id = this.roads.length, n = r.p.length / 2, L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + Math.hypot(r.p[i * 2] - r.p[i * 2 - 2], r.p[i * 2 + 1] - r.p[i * 2 - 1])); r.L = L; r.len = L[n - 1]; r.lh = leftHand(nav.cc); if (r.len < 4) continue; this.roads.push(r); for (const e of [0, 1]) { const k = this.key(r, e); (this.ends.get(k) || this.ends.set(k, []).get(k)).push([id, e]); } } }

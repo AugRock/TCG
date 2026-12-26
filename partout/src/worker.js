@@ -17,7 +17,7 @@ function cityTile(tx, ty) {
     const [bt, tt, base, at] = await Promise.all([src.raw('buildings', 14, tx, ty), src.raw('transportation', 14, tx, ty), baseTile(13, tx >> 1, ty >> 1), src.raw('addresses', 14, tx, ty)]);
     const s = F.tileSize(14), [ox, oz] = F.tileOrigin(14, tx, ty); await dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200);
     let c = countryOf(at); if (!c) c = countryOf(null, await src.raw('places', 14, tx, ty)); cc = c || cc;
-    const list = parseBuildings(src, bt, 14, tx, ty), grid = prepare(list, cc, F.lat), roads = parseRoads(src, tt, 14, tx, ty), net = prepareRoads(roads, grid, dem, cc);
+    const list = parseBuildings(src, bt, 14, tx, ty), grid = prepare(list, cc, F.lat, F.lon), roads = parseRoads(src, tt, 14, tx, ty), net = prepareRoads(roads, grid, dem, cc);
     const J = [], L = tt.connector; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), n = net.node.get(f.properties.id); if (n && n.n >= 3) { const q = src.geom(f, 14, tx, ty)[0][0]; J.push([q[0], q[1], n.w]); } }
     return { tx, ty, ox, oz, s, base, list, grid, roads, net, J, cc, shops: null };
   });
