@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Partout — conduis n'importe où dans le monde</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="description" content="Tape une adresse, tu conduis là-bas : vraies rues, vrais bâtiments, vrais commerces, heure et météo du moment.">
+<meta name="theme-color" content="#14284b">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="menu">
+<canvas id="view" aria-label="Vue du jeu"></canvas>
+
+<section id="menu">
+  <h1>Partout</h1>
+  <p class="lead">Tape une adresse. Tu conduis là-bas, avec l'heure et la météo qu'il y fait maintenant.</p>
+  <form id="find" autocomplete="off">
+    <input id="q" type="search" placeholder="12 rue Crébillon, Nantes" aria-label="Adresse, ville ou lieu" enterkeyhint="go">
+    <button class="go">Y aller</button>
+    <ul id="sugg" role="listbox" hidden></ul>
+  </form>
+  <p id="msg" role="status"></p>
+  <div id="places"></div>
+  <div class="opts">
+    <fieldset><legend>Voiture</legend><div id="cars"></div><div id="colors"></div></fieldset>
+    <fieldset><legend>Moment</legend><div id="times"></div></fieldset>
+    <fieldset><legend>Météo</legend><div id="skies"></div></fieldset>
+  </div>
+</section>
+
+<section id="hud" hidden>
+  <div id="town"><b id="city"></b><span id="now"></span></div>
+  <div id="street"></div>
+  <canvas id="map" width="440" height="440" aria-label="Plan du quartier"></canvas>
+  <div id="speed"><b>0</b><span>km/h</span><i id="limit" hidden></i></div>
+  <nav>
+    <button data-a="menu" title="Changer de lieu (Échap)">Changer de lieu</button>
+    <button data-a="cam" title="Caméra (C)">Caméra</button>
+    <button data-a="time" title="Avancer l'heure (T)">Heure</button>
+    <button data-a="wx" title="Météo (M)">Météo</button>
+    <a id="real" target="_blank" rel="noopener" title="Ouvre Street View à cet endroit exact (V)">Voir en vrai</a>
+  </nav>
+  <p id="keys">Flèches ou ZQSD pour conduire · Espace frein à main · C caméra · V voir en vrai · R remettre sur la route</p>
+  <div id="touch"><div id="stick"><i></i></div><button id="tb">Frein</button><button id="tg">Gaz</button></div>
+</section>
+
+<div id="load"><span></span></div>
+<footer id="credit"></footer>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

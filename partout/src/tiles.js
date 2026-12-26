@@ -1,0 +1,226 @@
+// Lecture des tuiles vectorielles mondiales Overture (bâtiments, routes, nature, commerces).
+import { PMTiles, VectorTile, PbfReader } from '../vendor/data.js';
+import { hash } from './geo.js';
+
+const BUCKET = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
+const FALLBACK = '2026-12-16.0';
+
+// Overture ne garde que les deux dernières livraisons (60 jours) : on prend toujours la plus récente.
+export async function latestRelease() {
+  try {
+    const t = await (await fetch(`${BUCKET}/?list-type=2&delimiter=/&prefix=tiles/`)).text();
+    const all = [...t.matchAll(/<Prefix>tiles\/(\d{4}-\d\d-\d\d\.\d+)\/<\/Prefix>/g)].map(m => m[1]).sort();
+    return all.pop() || FALLBACK;
+  } catch { return FALLBACK; }
+}
+
+const J = (s, d = null) => { if (!s) return d; try { return JSON.parse(s); } catch { return d; } };
+export const area = r => { let a = 0; for (let i = 0, n = r.length, j = n - 1; i < n; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
+
+export class TileSource {
+  constructor(release, frame) {
+    this.f = frame; this.pm = {}; this.cache = new Map();
+    for (const t of ['buildings', 'transportation', 'base', 'places', 'addresses']) this.pm[t] = new PMTiles(`${BUCKET}/tiles/${release}/${t}.pmtiles`);
+  }
+  async raw(theme, z, x, y) {
+    const k = `${theme}/${z}/${x}/${y}`;
+    if (this.cache.has(k)) { const v = this.cache.get(k); this.cache.delete(k); this.cache.set(k, v); return v; }
+    const p = (async () => {
+      for (let i = 0; i < 4; i++) {
+        try { const r = await this.pm[theme].getZxy(z, x, y); return r ? new VectorTile(new PbfReader(new Uint8Array(r.data))).layers : {}; }
+        catch (e) { if (i === 3) { this.cache.delete(k); return {}; } await new Promise(r => setTimeout(r, 500 * 2 ** i)); }
+      }
+    })();
+    this.cache.set(k, p);
+    if (this.cache.size > 60) this.cache.delete(this.cache.keys().next().value);
+    return p;
+  }
+  // géométrie d'une entité → anneaux / lignes en mètres locaux
+  geom(f, z, x, y) {
+    const S = this.f.tileSize(z) / f.extent, [ox, oz] = this.f.tileOrigin(z, x, y);
+    return f.loadGeometry().map(r => r.map(p => [ox + p.x * S, oz + p.y * S]));
+  }
+}
+
+// Regroupe les anneaux d'un polygone MVT : [[extérieur, trou, trou…], …], extérieurs d'aire positive.
+export function polygons(rings) {
+  const out = []; let sign = 0;
+  for (const r0 of rings) {
+    const r = r0.length > 1 && r0[0][0] === r0[r0.length - 1][0] && r0[0][1] === r0[r0.length - 1][1] ? r0.slice(0, -1) : r0;
+    if (r.length < 3) continue;
+    const a = area(r); if (Math.abs(a) < 0.5) continue;
+    sign ||= Math.sign(a);
+    if (Math.sign(a) === sign) out.push([a > 0 ? r : r.reverse()]);
+    else if (out.length) out[out.length - 1].push(a > 0 ? r.reverse() : r);
+  }
+  return out;
+}
+
+export function simplify(r, tol = 0.25) {       // retire les points alignés
+  let ch = true; r = r.slice();
+  while (ch && r.length > 4) {
+    ch = false;
+    for (let i = 0; i < r.length && r.length > 4; i++) {
+      const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
+      const dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz);
+      if (l < 0.05 || Math.abs((b[0] - a[0]) * dz - (b[1] - a[1]) * dx) / l < tol) { r.splice(i, 1); i--; ch = true; }
+    }
+  }
+  return r;
+}
+
+export const ROAD = {   // largeur chaussée par défaut (double sens, sens unique), rang
+  motorway: [15, 11, 9], trunk: [13, 8, 8], primary: [10.5, 7, 7], secondary: [8.5, 6, 6], tertiary: [7, 5, 5],
+  residential: [6, 4.6, 4], unclassified: [5.6, 4.6, 4], living_street: [5.2, 4.2, 3], service: [3.8, 3.4, 2], unknown: [4, 3.6, 1], track: [2.8, 2.8, 1],
+};
+export const WALK = { pedestrian: 5, footway: 1.8, path: 1.3, cycleway: 2, steps: 2, bridleway: 1.6 };
+
+const flagsOf = p => {
+  const res = { bridge: [], tunnel: [], covered: false };
+  for (const f of J(p.road_flags ?? p.rail_flags, [])) for (const v of f.values || []) {
+    const b = f.between || [0, 1];
+    if (v === 'is_bridge') res.bridge.push(b); else if (v === 'is_tunnel') res.tunnel.push(b); else if (v === 'is_indoor' || v === 'is_covered') res.covered ||= !f.between;
+  }
+  return res;
+};
+
+export function parseRoads(src, layers, z, x, y) {
+  const L = layers.segment, out = []; if (!L) return out;
+  for (let i = 0; i < L.length; i++) {
+    const f = L.feature(i), p = f.properties; if (f.type !== 2) continue;
+    const rail = p.subtype === 'rail'; if (!rail && p.subtype !== 'road') continue;
+    const cls = p.class || 'unknown', drive = !rail && cls in ROAD, walk = !rail && cls in WALK;
+    if (!rail && !drive && !walk) continue;
+    const fl = flagsOf(p), lv = J(p.level_rules, []);
+    if (fl.covered && !drive) continue;
+    if (lv.some(l => l.value < 0 && !l.between) && !fl.bridge.length) fl.tunnel.push([0, 1]);
+    let oneway = 0;
+    if (drive) for (const a of J(p.access_restrictions, [])) if (a.access_type === 'denied' && a.when?.heading && !a.when.mode?.every?.(m => m === 'bicycle' || m === 'foot') && !a.when.using) oneway = a.when.heading === 'backward' ? 1 : -1;
+    if (cls === 'motorway' && !oneway) oneway = 1;
+    const wr = +J(p.width_rules, [])[0]?.value || 0, surf = J(p.road_surface, [])[0]?.value || '';
+    let w = rail ? 3 : drive ? ROAD[cls][oneway ? 1 : 0] : WALK[cls];
+    if (drive && p.subclass === 'link') w = 5; if (p.subclass === 'driveway' || p.subclass === 'alley') w = 3.2; if (p.subclass === 'parking_aisle') w = 5;
+    if (wr > 1 && wr < 40) w = wr;
+    const sp = J(p.speed_limits, [])[0]?.max_speed, names = p['@name'] || J(p.names)?.primary || '';
+    for (const line of src.geom(f, z, x, y)) {
+      const pts = [line[0]]; for (let k = 1; k < line.length; k++) { const q = pts[pts.length - 1]; if (Math.hypot(line[k][0] - q[0], line[k][1] - q[1]) > 0.3) pts.push(line[k]); }
+      if (pts.length < 2) continue;
+      out.push({ pts, cls, rail, drive, walk, sub: p.subclass || '', w, w0: w, wr: wr > 1 && wr < 40, oneway, fl, name: names, surf, rank: drive ? ROAD[cls][2] : 0, level: Math.max(0, ...lv.map(l => l.value)),
+        limit: sp ? (sp.unit === 'mph' ? sp.value * 1.609 : sp.value) : 0, con: J(p.connectors, []).map(c => c.connector_id), seed: hash(pts[0][0] * 10, pts[0][1] * 10) });
+    }
+  }
+  return out;
+}
+
+const num = v => { const n = +v; return isFinite(n) ? n : 0; };
+export function parseBuildings(src, layers, z, x, y) {
+  const out = [], S = src.f.tileSize(z), [ox, oz] = src.f.tileOrigin(z, x, y);
+  const parts = layers.building_part, withParts = new Set();
+  if (parts) for (let i = 0; i < parts.length; i++) withParts.add(parts.feature(i).properties.building_id);
+  const add = (L, isPart) => {
+    if (!L) return;
+    for (let i = 0; i < L.length; i++) {
+      const f = L.feature(i), p = f.properties; if (f.type !== 3 || p.is_underground === true) continue;
+      if (!isPart && p.has_parts && withParts.has(p.id)) continue;
+      for (const poly of polygons(src.geom(f, z, x, y))) {
+        let r = poly[0], x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+        for (const [a, b] of r) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); z0 = Math.min(z0, b); z1 = Math.max(z1, b); }
+        const m = S * 62 / 4096, holes = poly.slice(1);
+        // bâtiment tronqué par le bord de tuile : on le coupe net à la limite, la tuile voisine fait l'autre moitié
+        if (x0 < ox - m || z0 < oz - m || x1 > ox + S + m || z1 > oz + S + m) {
+          r = clipRect(r, ox, oz, ox + S, oz + S); if (r.length < 3 || area(r) < 1) continue;
+          x0 = Math.max(x0, ox); z0 = Math.max(z0, oz); x1 = Math.min(x1, ox + S); z1 = Math.min(z1, oz + S);
+        }
+        r = simplify(r); const A = area(r); if (A < 3) continue;
+        let cx = 0, cz = 0; for (const q of r) { cx += q[0]; cz += q[1]; } cx /= r.length; cz /= r.length;
+        if (cx < ox || cz < oz || cx >= ox + S || cz >= oz + S) continue;
+        out.push({ ring: r, holes: holes.map(h => simplify(h)).filter(h => Math.abs(area(h)) > 4), A, cx, cz, bb: [x0, z0, x1, z1], part: isPart,
+          cls: p.class || '', sub: p.subtype || '', height: num(p.height), floors: num(p.num_floors), minH: num(p.min_height) || num(p.min_floor) * 3.1,
+          roof: p.roof_shape || '', roofH: num(p.roof_height), roofMat: p.roof_material || '', roofCol: p.roof_color || '', roofDir: p.roof_direction, across: p.roof_orientation === 'across',
+          col: p.facade_color || '', mat: p.facade_material || '', name: p['@name'] || '', seed: hash(cx * 7, cz * 7) });
+      }
+    }
+  };
+  add(layers.building, false); add(parts, true);
+  return out;
+}
+
+export function clipRect(r, x0, z0, x1, z1) {
+  const cut = (pts, ax, v, s) => {
+    const o = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], da = (a[ax] - v) * s, db = (b[ax] - v) * s;
+      if (da >= 0) o.push(a);
+      if ((da >= 0) !== (db >= 0)) { const t = da / (da - db); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    return o;
+  };
+  r = cut(r, 0, x0, 1); r = cut(r, 0, x1, -1); r = cut(r, 1, z0, 1); return cut(r, 1, z1, -1);
+}
+
+export function parseBase(src, layers, z, x, y) {
+  const out = { props: [], trees: [], rows: [], areas: [], water: [], lines: [], parking: [], crossings: [] };
+  const S = src.f.tileSize(z), [ox, oz] = src.f.tileOrigin(z, x, y), inT = q => q[0] >= ox && q[1] >= oz && q[0] < ox + S && q[1] < oz + S;
+  const I = layers.infrastructure;
+  const POINT = new Set(['street_lamp', 'bench', 'waste_basket', 'bollard', 'fire_hydrant', 'traffic_signals', 'stop', 'give_way', 'bus_stop', 'catenary_mast', 'recycling', 'post_box', 'power_pole', 'utility_pole', 'power_tower', 'bicycle_parking', 'crossing', 'street_cabinet', 'block']);
+  if (I) for (let i = 0; i < I.length; i++) {
+    const f = I.feature(i), p = f.properties, c = p.class;
+    if (f.type === 1) {
+      if (!POINT.has(c)) continue;
+      const q = src.geom(f, z, x, y)[0][0]; if (!inT(q)) continue;
+      const t = p.source_tags || '';
+      if (c === 'crossing') { if (!/unmarked|"crossing:markings":"no"/.test(t)) out.crossings.push([q[0], q[1], /traffic_signals/.test(t) ? 1 : 0]); }
+      else out.props.push({ t: c, x: q[0], z: q[1], back: /"direction":"backward"|direction":"backward/.test(t), shelter: /"shelter":"yes"/.test(t), name: p['@name'] || '' });
+    } else if (c === 'parking' && f.type === 3) {
+      if (/underground|multi-storey|rooftop/.test(p.source_tags || '')) continue;
+      for (const poly of polygons(src.geom(f, z, x, y))) out.parking.push({ ring: poly[0], holes: poly.slice(1), side: /street_side|lane|on_kerb/.test(p.source_tags || '') });
+    } else if (f.type === 2 && (c === 'fence' || c === 'wall' || c === 'hedge' || c === 'retaining_wall' || c === 'city_wall' || c === 'guard_rail')) {
+      for (const l of src.geom(f, z, x, y)) out.lines.push({ t: c, pts: l, h: num(p.height) });
+    }
+  }
+  const T = layers.land;
+  if (T) for (let i = 0; i < T.length; i++) {
+    const f = T.feature(i), p = f.properties;
+    if (f.type === 1) {
+      if (p.class !== 'tree' && p.class !== 'shrub') continue;
+      const q = src.geom(f, z, x, y)[0][0]; if (!inT(q)) continue;
+      out.trees.push({ x: q[0], z: q[1], shrub: p.class === 'shrub', needle: /needleleaved|Pinus|Cedrus|Picea|Abies|Cupressus/.test(p.source_tags || ''), palm: /Palm|palm|Phoenix|Trachycarpus|Washingtonia/.test(p.source_tags || '') });
+    } else if (f.type === 2) { if (p.class === 'tree_row') for (const l of src.geom(f, z, x, y)) out.rows.push(l); }
+    else for (const poly of polygons(src.geom(f, z, x, y))) out.areas.push({ poly, c: p.class, s: p.subtype, needle: /needleleaved/.test(p.source_tags || ''), k: 2 });
+  }
+  for (const [name, k] of [['land_cover', 0], ['land_use', 1]]) {
+    const L = layers[name]; if (!L) continue;
+    for (let i = 0; i < L.length; i++) {
+      const f = L.feature(i), p = f.properties; if (f.type !== 3) continue;
+      for (const poly of polygons(src.geom(f, z, x, y))) out.areas.push({ poly, c: p.class || p.subtype, s: p.subtype, surf: p.surface || '', k });
+    }
+  }
+  const W = layers.water;
+  if (W) for (let i = 0; i < W.length; i++) {
+    const f = W.feature(i), p = f.properties; if (num(p.level) < 0) continue;
+    if (f.type === 3) for (const poly of polygons(src.geom(f, z, x, y))) out.water.push({ poly, sea: p.subtype === 'ocean', pool: p.class === 'swimming_pool' || p.class === 'reflecting_pool' || p.class === 'fountain' });
+    else if (f.type === 2 && (p.class === 'river' || p.class === 'canal' || p.class === 'stream')) for (const l of src.geom(f, z, x, y)) out.lines.push({ t: 'stream', pts: l, h: 0 });
+  }
+  out.areas.sort((a, b) => a.k - b.k || Math.abs(area(b.poly[0])) - Math.abs(area(a.poly[0])));
+  return out;
+}
+
+const SHOP = /restaurant|bar|pub|cafe|coffee|bakery|patisserie|store|shop|pharmacy|bank|hotel|hair|beauty|salon|florist|butcher|supermarket|grocer|optician|boutique|cinema|theat|fast_food|pizza|ice_cream|laundr|real_estate|bookmaker|tobacco|jewel|book|gym|market|brasserie|bistro|cheese|wine|nail|barber|post_office|insurance|travel_agency|retail/;
+export function parsePlaces(src, layers, z, x, y) {
+  const L = layers.place, out = []; if (!L) return out;
+  for (let i = 0; i < L.length; i++) {
+    const f = L.feature(i), p = f.properties;
+    if (p.confidence < 0.55 || p.operating_status === 'permanently_closed') continue;
+    const cat = J(p.taxonomy)?.primary || p.basic_category || ''; if (!SHOP.test(cat)) continue;
+    const n = J(p.brand)?.names?.primary || p['@name']; if (!n || n.length > 34) continue;
+    const q = src.geom(f, z, x, y)[0][0];
+    out.push({ x: q[0], z: q[1], name: n, cat, conf: p.confidence });
+  }
+  return out.sort((a, b) => b.conf - a.conf);
+}
+export function countryOf(addr, places) {
+  const n = {}; const tally = c => { if (c) n[c] = (n[c] || 0) + 1; };
+  const A = addr?.address; if (A) for (let i = 0; i < Math.min(A.length, 20); i++) tally(A.feature(i).properties.country);
+  const P = places?.place; if (P) for (let i = 0; i < Math.min(P.length, 40); i++) tally(J(P.feature(i).properties.addresses)?.[0]?.country);
+  return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+}
