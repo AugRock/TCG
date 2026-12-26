@@ -67,7 +67,7 @@ function spawn(x = 0, z = 0) {
   const b = best; if (!b || b.d > 1500 && !x) return; spawned = true; const o = (b.r.oneway ? (b.r.w > 9 ? b.r.w / 2 - b.r.w / Math.round(b.r.w / 3.4) * 1.5 : 0) : Math.min(b.r.w / 4, 2.4)) * (LH.has(b.cc) ? -1 : 1);
   W.clear = [b.x - b.tz * o, b.z + b.tx * o]; car.place(...W.clear, Math.atan2(-b.tz, b.tx)); camInit = true;
 }
-function credits() { const a = providersAt(S.place.lat, S.place.lon)[0]; $('credit').textContent = `© contributeurs OpenStreetMap, Overture Maps · relief : Terrain Tiles (AWS)${a && W.ortho ? ' · photos aériennes : ' + a.name : ''}${street.n ? ' · photos de rue : Panoramax (Licence Ouverte 2.0, CC BY-SA 4.0)' : ''}`; }
+function credits() { const a = providersAt(S.place.lat, S.place.lon)[0]; $('credit').textContent = `© contributeurs OpenStreetMap, Overture Maps · relief : ${W.dem.fr ? 'IGN, ' : ''}Terrain Tiles (AWS)${a && W.ortho ? ' · photos aériennes : ' + a.name : ''}${street.n ? ' · photos de rue : Panoramax (Licence Ouverte 2.0, CC BY-SA 4.0)' : ''}`; }
 
 /* ---------- commandes ---------- */
 const K = {}, inp = { steer: 0, thr: 0, brk: 0, hand: 0 }, tc = { s: 0, g: 0, b: 0 }; addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; K[e.code] = 1; if (S.mode === 'drive') { if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.repeat) return; ({ KeyC: () => act('cam'), KeyT: () => act('time'), KeyM: () => act('wx'), KeyV: () => $('real').click(), KeyR: () => spawn(car.x, car.z), Escape: () => act('menu') })[e.code]?.(); } }); addEventListener('keyup', e => { K[e.code] = 0; }); addEventListener('blur', () => { for (const k in K) K[k] = 0; });

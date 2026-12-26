@@ -20,7 +20,7 @@ export class World {
     this.leafDepth.customProgramCacheKey = () => 'leafDepth';
   }
   dispose() { this.workers.forEach(w => w.terminate()); this.scene.remove(this.root); for (const c of this.cells.values()) this.free(c); for (const n of this.nodes.values()) this.freeNode(n); }
-  call(type, args, tx, ty) { const w = this.workers[Math.abs(tx * 7 + ty * 3) % this.workers.length], id = ++this.seq; w.load++; return new Promise((ok, no) => { this.wait.set(id, { ok, no }); w.postMessage({ id, type, ...args }); }); }
+  call(type, args, tx, ty) { const w = this.workers[Math.abs(tx * 7 + ty * 3) % this.workers.length], id = ++this.seq, t0 = performance.now(), st = (this.stat ??= {})[type + (args.z ?? args.lod ?? '')] ??= [0, 0, 0]; w.load++; return new Promise((ok, no) => { const end = f => v => { const d = performance.now() - t0; st[0]++; st[1] += d; st[2] = Math.max(st[2], d); f(v); }; this.wait.set(id, { ok: end(ok), no: end(no) }); w.postMessage({ id, type, ...args }); }); }
 
   update(px, pz, fx, fz) {
     const q = this.q; this.dem.ensure(px - 400, pz - 400, px + 400, pz + 400);

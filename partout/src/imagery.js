@@ -21,7 +21,7 @@ export class Imagery {
       if ((this.bad.get(p.id) || 0) > 3) continue;
       const dz = Math.min(Math.round(Math.log2(res / 256)), p.max - z); if (dz < 0) continue; const n = 2 ** dz, c = s / n;
       const got = await Promise.all(Array.from({ length: n * n }, async (_, i) => {
-        try { const r = await fetch(p.url(z + dz, x * n + i % n, y * n + (i / n | 0))); if (!r.ok) return null; return await createImageBitmap(await r.blob()); } catch { return null; }
+        try { const r = await fetch(p.url(z + dz, x * n + i % n, y * n + (i / n | 0)), { signal: AbortSignal.timeout(6000) }); if (!r.ok) return null; return await createImageBitmap(await r.blob()); } catch { return null; }
       }));
       const ok = got.filter(Boolean).length; if (ok < n * n * .7) { this.bad.set(p.id, (this.bad.get(p.id) || 0) + 1); continue; }
       this.bad.set(p.id, 0); got.forEach((b, i) => { if (b) ctx.drawImage(b, ox + (i % n) * c, oz + (i / n | 0) * c, c + s / res * .5, c + s / res * .5); }); return true;
