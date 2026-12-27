@@ -13,9 +13,9 @@ import { Street } from './street.js';
 
 const $ = i => document.getElementById(i), Pq = new URLSearchParams(location.search), touch = matchMedia('(hover:none) and (pointer:coarse)').matches;
 const QUAL = {
-  high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 34, photo: 8, photoR: 130, photoPx: 34 },
-  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 24, photo: 6, photoR: 105, photoPx: 30 },
-  low: { workers: 2, near: 220, far: 750, map: 512, shadow: 1024, shadowR: 70, msaa: 2, bloom: 0, dpr: 1, tex: 256, cars: 14, photo: 3, photoR: 75, photoPx: 22 },
+  high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 34, photo: 8, photoR: 125, pages: 12 },
+  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 24, photo: 6, photoR: 95, pages: 9 },
+  low: { workers: 2, near: 220, far: 750, map: 512, shadow: 1024, shadowR: 70, msaa: 2, bloom: 0, dpr: 1, tex: 256, cars: 14, photo: 3, photoR: 62, pages: 6 },
 };
 const cores = navigator.hardwareConcurrency || 4, qn = Pq.get('q') || (touch ? 'low' : cores >= 8 ? 'high' : 'med'), Q = { ...QUAL[qn] || QUAL.med }; Q.workers = Math.min(Q.workers, Math.max(1, cores - 1)); for (const k in Q) if (Pq.has(k)) Q[k] = +Pq.get(k);
 
@@ -65,8 +65,10 @@ function spawn(x = 0, z = 0) {
       } }
   }
   const b = best; if (!b || b.d > 1500 && !x) return; spawned = true; const o = (b.r.oneway ? (b.r.w > 9 ? b.r.w / 2 - b.r.w / Math.round(b.r.w / 3.4) * 1.5 : 0) : Math.min(b.r.w / 4, 2.4)) * (LH.has(b.cc) ? -1 : 1);
-  W.clear = [b.x - b.tz * o, b.z + b.tx * o]; car.place(...W.clear, Math.atan2(-b.tz, b.tx)); camInit = true;
+  depart(b.x - b.tz * o, b.z + b.tx * o, Math.atan2(-b.tz, b.tx));
 }
+// Pose la voiture en faisant place nette : rien de garé ni en circulation sur l'emplacement
+function depart(x, z, yaw) { W.clear(x, z); traffic.away(x, z); car.place(x, z, yaw); camInit = true; }
 function credits() { const a = providersAt(S.place.lat, S.place.lon)[0]; $('credit').textContent = `© contributeurs OpenStreetMap, Overture Maps · relief : ${W.dem.fr ? 'IGN, ' : ''}Terrain Tiles (AWS)${a && W.ortho ? ' · photos aériennes : ' + a.name : ''}${street.n ? ' · photos de rue : Panoramax (Licence Ouverte 2.0, CC BY-SA 4.0)' : ''}`; }
 
 /* ---------- commandes ---------- */
@@ -120,7 +122,7 @@ function loop(now) {
   const ready = spawned && W.cellAt(car.x, car.z)?.lod === 0; if (S.mode === 'drive') read(); else Object.assign(inp, { steer: 0, thr: 0, brk: 1, hand: 1 });
   if (ready) { acc += dt; let n = 0; while (acc > 1 / 120 && n++ < 14) { car.step(1 / 120, inp); acc -= 1 / 120; } } else if (spawned) { car.y = W.ground(car.x, car.z)[0]; }
   if (now - lastUp > 220) { lastUp = now; W.update(car.x, car.z, Math.cos(car.yaw), -Math.sin(car.yaw)); progress(now); }
-  if (ready) street.update(car.x, car.z);
+  if (ready) { street.sweep(car.x, car.z); street.update(car.x, car.z); }
   if (ready) traffic.update(dt, car); car.view(dt, T); if (!S.freeze) camera(dt); const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw); if (!S.lazy) E.frame(T, dt, car.g.position, new THREE.Vector3(cy * car.vx, 0, -sy * car.vx)); sound.set(car, E.wx, S.mode !== 'drive'); if (S.mode === 'drive') hud(now);
   // résolution adaptative : on préfère perdre quelques pixels que des images
   if (!Pq.has('fix') && document.body.classList.contains('on')) { slowF = clamp(slowF + (fps < 42 ? 1 : fps > 57 ? -.4 : -.05), -300, 90); if (slowF > 60 && (E.scale || 1) > .55) { E.scale = Math.max(.55, (E.scale || 1) * .85); E.resize(); slowF = 0; } else if (slowF < -290 && (E.scale || 1) < 1) { E.scale = Math.min(1, (E.scale || 1) * 1.1); E.resize(); slowF = 0; } }
@@ -130,6 +132,6 @@ function progress(now) {
   if (f >= 1 || spawned && now - boot > 25000) { if (!document.body.classList.contains('on')) { camInit = true; document.body.classList.add('on'); credits(); } } if (!spawned && now - boot > 20000) $('msg').textContent = 'Pas de route trouvée ici, ou les données tardent à arriver.';
 }
 addEventListener('resize', () => E.resize());
-E = new Engine($('view'), Q); M = makeMaterials(Q); street = new Street(E.r, M, Q); car = new Car(E.scene, { ground: () => [0, 3], collide() { } }, S.car, S.color); traffic = new Traffic(E.scene, car.w, Q.cars);
+E = new Engine($('view'), Q); M = makeMaterials(Q); street = new Street(E.scene, M, Q); car = new Car(E.scene, { ground: () => [0, 3], collide() { } }, S.car, S.color); traffic = new Traffic(E.scene, car.w, Q.cars);
 window.partout = { S, E, M, Q, get W() { return W; }, get car() { return car; }, get traffic() { return traffic; }, U, sky, go, spawn, act, get fps() { return fps; }, get ready() { return document.body.classList.contains('on'); }, get frame() { return frame; }, street };
 requestAnimationFrame(loop); go(S.place, Pq.has('drive'));

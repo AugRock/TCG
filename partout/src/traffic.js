@@ -32,5 +32,6 @@ export class Traffic {
     }
     this.cars = this.cars.filter(c => !c.dead); this.im.forEach((M, k) => { M.count = cnt[k]; M.instanceMatrix.needsUpdate = true; if (M.instanceColor) M.instanceColor.needsUpdate = true; }); for (const L of this.li) { L.m.count = lit ? nl : 0; L.m.instanceMatrix.needsUpdate = true; }
   }
+  away(x, z, r = 26) { this.cars = this.cars.filter(c => Math.hypot(c.x - x, c.z - z) > r); }
   clear() { this.cars = []; this.roads = []; this.ends.clear(); this.init = false; this.im.forEach(m => m.count = 0); }
 }

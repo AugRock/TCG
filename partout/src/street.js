@@ -1,30 +1,24 @@
-// Vraies façades : les photos de rue à 360° de Panoramax (libres) sont redressées puis plaquées sur les murs.
-// Pour chaque mur proche on choisit les panoramas pris le plus en face, sans obstacle ; la carte graphique les projette dans un atlas.
+// Façades proches : choisit pour chaque mur les photos de rue libres (Panoramax) prises le plus en face, les fait mesurer par l'atelier
+// (studio.js), puis affiche la façade redessinée en volumes. Sans photo, la façade est devinée d'après le style du bâtiment.
 import * as THREE from '../vendor/three.js';
 import { VectorTile, PbfReader } from '../vendor/data.js';
 import { segDist } from './buildings.js';
 import { clamp } from './geo.js';
+import { BAY } from './textures.js';
 
-const API = 'https://api.panoramax.xyz/api', SZ = 2048, D = Math.PI / 180, CELL = 12;
+const API = 'https://api.panoramax.xyz/api', D = Math.PI / 180, CELL = 12, PV = 65000, PI = 98000;
 const CAMH = m => /imajbox|ladybug/i.test(m) ? 2.35 : /max|insta|qoocam|theta|r105/i.test(m) ? 2.3 : 2.1;
 
 export class Street {
-  constructor(renderer, M, q) {
-    this.r = renderer; this.q = q; this.M = M; this.on = q.photo > 0; this.reset(null); if (!this.on) return;
-    const rt = this.rt = new THREE.WebGLArrayRenderTarget(SZ, SZ, q.photo, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, colorSpace: THREE.SRGBColorSpace, anisotropy: 8 }); M.photo.value = rt.texture;
-    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.scene = new THREE.Scene();
-    this.mat = new THREE.RawShaderMaterial({
-      glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { t: { value: null }, sky: { value: null }, p: { value: new THREE.Vector3() }, az: { value: 0 }, flat_: { value: 0 }, asp: { value: 1 } },
-      vertexShader: 'precision highp float;in vec2 c;in vec3 w;in vec3 e;out vec3 W;out vec3 E;void main(){W=w;E=e;gl_Position=vec4(c,0.,1.);}',
-      fragmentShader: `precision highp float;in vec3 W;in vec3 E;out vec4 o;uniform sampler2D t,sky;uniform vec3 p;uniform float az,flat_,asp;
-        void main(){vec3 d=W-p;float h=atan(d.x,-d.z)-az,el=atan(d.y,length(d.xz));h=atan(sin(h),cos(h));float a=clamp(E.x/.35,0.,1.)*clamp(E.y/.35,0.,1.);vec2 u;float col=.5+h/6.2831853;
-        if(flat_>0.){float L=length(d.xz),f=cos(h);if(f<.25)discard;u=vec2(.5+tan(h)/(2.*flat_),.5-tan(el)/f/(2.*flat_)*asp);vec2 b=min(u,1.-u);a*=smoothstep(.0,.03,min(b.x,b.y));}else u=vec2(col,.5-el/3.14159265);
-        float s=texture(sky,vec2(flat_>0.?u.x:col,.5)).r;a*=smoothstep(s+.006,s-.012,el);if(a<.004)discard;vec3 q=textureLod(t,u,0.).rgb;a*=1.-smoothstep(.0,.05,el)*smoothstep(.10,.22,q.b-q.r)*smoothstep(.30,.42,q.b)*smoothstep(-.02,.04,q.b-q.g);if(a<.004)discard;vec3 c=q*E.z;c=c/(1.+max(0.,max(c.r,max(c.g,c.b))-.62)*.55);o=vec4(c,a);}`,
-    });
-    this.quad = new THREE.Mesh(new THREE.BufferGeometry(), this.mat); this.quad.frustumCulled = false; this.scene.add(this.quad);
+  constructor(scene, M, q) {
+    this.q = q; this.M = M; this.scene = scene; this.photos = q.photo > 0; this.memo = new Map(); this.gen = 0;
+    this.ws = Array.from({ length: q.photo > 0 ? 2 : 1 }, () => { const w = new Worker(new URL('./studio.js', import.meta.url), { type: 'module' }); w.load = 0; w.onmessage = e => this.recv(e.data, w); return w; });
+    this.pages = Array.from({ length: q.pages }, () => { // réserves de géométrie réutilisées en boucle
+      const g = new THREE.BufferGeometry(), at = (n, T, s, nm) => { const a = new THREE.BufferAttribute(new T(PV * s), s, nm); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; }; const P = { p: at('position', Float32Array, 3), nr: at('normal', Int8Array, 4, true), c: at('color', Uint8Array, 4, true), k: at('aK', Uint8Array, 4, true) }; P.i = new THREE.BufferAttribute(new Uint16Array(PI), 1); P.i.setUsage(THREE.DynamicDrawUsage); g.setIndex(P.i); g.setDrawRange(0, 0);
+      const m = new THREE.Mesh(g, M.fac); m.frustumCulled = false; m.castShadow = q.shadow >= 2048; m.receiveShadow = true; m.visible = false; m.matrixAutoUpdate = false; scene.add(m); return Object.assign(P, { g, m, v: 0, n: 0, walls: [] });
+    }); this.reset(null);
   }
-  reset(w) { this.w = w; this.tiles = new Map(); this.grid = new Map(); this.todo = new Map(); this.busy = 0; this.used = new Set(); this.layer = 0; this.lay = Array.from({ length: this.q.photo || 0 }, () => ({ walls: [], x: 0, y: 0, h: 0, fresh: true })); this.n = 0; this.seen = 0; this.gen = (this.gen || 0) + 1; this.shots = 0; this.fails = 0; for (const j of this.jobs || []) j[2].close(); this.jobs = []; this.tick = 0; }
+  reset(w) { this.w = w; this.gen++; this.tiles = new Map(); this.grid = new Map(); this.todo = new Map(); this.busy = 0; this.live = new Map(); this.n = 0; this.shots = 0; this.fails = 0; this.on = this.photos; this.tick = 0; this.memo.clear(); this.stamp = this.seen = 0; this.page = 0; this.wait = 0; this.t0 = performance.now(); for (const w2 of this.ws) { w2.load = 0; w2.postMessage({ type: 'reset', gen: this.gen }); } for (const P of this.pages) { P.v = P.n = 0; P.walls = []; P.g.setDrawRange(0, 0); P.m.visible = false; } }
 
   async tile(x, y) { // liste des photos d'une tuile z15
     const k = x + '/' + y; if (this.tiles.has(k)) return; this.tiles.set(k, 0); const g = this.gen;
@@ -37,7 +31,7 @@ export class Street {
         const bad = age * .07 + (pro ? 0 : .35) + clamp((p.gps_accuracy ?? 4) - 2, 0, 8) * .08 + (p.h_pixel_density && p.h_pixel_density < 12 ? .3 : 0), key = Math.floor(X / 2.5) + ',' + Math.floor(Z / 2.5) + (pano ? '' : ',' + Math.round(p.heading / 45)), b = best.get(key); if (b && b.bad <= bad) continue;
         best.set(key, { id: p.id, x: X, z: Z, az: p.heading * D, bad, pano, pro, h: CAMH(p.model || ''), fov: pano ? 0 : 95 });
       }
-      for (const p of best.values()) { const k2 = Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL); let l = this.grid.get(k2); if (!l) this.grid.set(k2, l = []); l.push(p); this.n++; } this.stamp = (this.stamp || 0) + 1;
+      for (const p of best.values()) { const k2 = Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL); let l = this.grid.get(k2); if (!l) this.grid.set(k2, l = []); l.push(p); this.n++; } this.stamp++;
     } catch { this.tiles.delete(k); if (++this.fails > 6) this.on = false; }
   }
   near(x, z, r) { const o = []; for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) { const l = this.grid.get(i * 65536 + j); if (l) for (const p of l) if (Math.hypot(p.x - x, p.z - z) < r) o.push(p); } return o; }
@@ -51,93 +45,62 @@ export class Street {
     const P = this.near((ax + bx) / 2, (az + bz) / 2, L / 2 + 34), C = []; for (const p of P) { const d = (p.x - ax) * nx + (p.z - az) * nz; if (d > 2.2 && d < 34) C.push({ p, d, s: (p.x - ax) * tx + (p.z - az) * tz }); } if (!C.length) return null;
     const n = Math.max(1, Math.round(L / 3)), st = []; let cur = null, ok = 0;
     for (let k = 0; k < n; k++) {
-      const s = L * (k + .5) / n, X = ax + tx * s, Z = az + tz * s, vis = new Map(), see = q => { let v = vis.get(q); if (v === undefined) vis.set(q, v = this.clear(q.p, X + nx * .05, Z + nz * .05)); return v; }, cost = q => { const a = Math.abs(q.s - s) / q.d, up = H / q.d; return a * 1.1 + Math.max(0, up - 1.6) * .5 + q.d / 26 + Math.max(0, 5 - q.d) * .35 + q.p.bad + (a > 1.7 ? 5 : a > 1.1 && q.p.bad > .33 ? 1.2 : 0); };
+      const s = L * (k + .5) / n, X = ax + tx * s, Z = az + tz * s, vis = new Map(), see = q => { let v = vis.get(q); if (v === undefined) vis.set(q, v = this.clear(q.p, X + nx * .05, Z + nz * .05)); return v; }, cost = q => { const a = Math.abs(q.s - s) / q.d, up = H / q.d; return a * 1.1 + Math.max(0, up - 1.6) * .5 + q.d / 26 + Math.max(0, 5 - q.d) * .35 + q.p.bad - (q.p.used ? .5 : 0) + (a > 1.7 ? 5 : a > 1.1 && q.p.bad > .33 ? 1.2 : 0); };
       const R = C.map(q => [cost(q), q]).filter(r => r[0] < 4.5).sort((a, b) => a[0] - b[0]); let pick = null; for (const [v, q] of R.slice(0, 6)) if (see(q)) { pick = [v, q]; break; }
-      if (cur && pick && pick[1] !== cur && cost(cur) < pick[0] + .55 && see(cur)) pick = [0, cur]; cur = pick ? pick[1] : null; st.push(cur); if (cur) ok++;
+      if (cur && pick && pick[1] !== cur && cost(cur) < pick[0] + 1.2 && see(cur)) pick = [0, cur]; cur = pick ? pick[1] : null; st.push(cur); if (cur) ok++;
     }
     if (ok < n * .55) return null; const seg = []; for (let k = 0; k < n; k++) { let q = st[k]; for (let j = 1; !q; j++) q = st[k - j] || st[k + j]; const l = seg[seg.length - 1]; if (l && l.q === q) l.b = L * (k + 1) / n; else seg.push({ q, a: L * k / n, b: L * (k + 1) / n }); }
-    return { c, i, L, H, y0, ax, az, tx, tz, nx, nz, seg, d: Math.min(...seg.map(g => g.q.d)), x: (ax + bx) / 2, z: (az + bz) / 2 };
+    return seg;
   }
+  wall(c, i) { // tout ce que l'atelier doit savoir d'un mur
+    const F = c.fac, ax = F[i], az = F[i + 1], bx = F[i + 2], bz = F[i + 3], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, g = c.wallMesh.geometry.attributes, v = F[i + 6], A = g.aW.array, C = g.aC.array, sg = A[v * 4 + 3], eave = Math.min(A[v * 4 + 1], F[i + 5]);
+    return { ax, az, tx, tz, nx: tz, nz: -tx, y0: F[i + 4], L, H: F[i + 5], eave, Hm: Math.min(eave, 34), F: Math.max(1, A[v * 4 + 2]), st: sg & 31, gt: sg >> 5, bay: BAY[sg & 31], col: [C[v * 4], C[v * 4 + 1], C[v * 4 + 2]], seed: C[v * 4 + 3], lite: this.q.photo < 4, cc: this.w.cc };
+  }
+  shops(c, W) { const o = []; for (const s of c.signMesh?.userData.items || []) if (!s.k) { const dx = s.x - W.ax, dz = s.z - W.az, u = dx * W.tx + dz * W.tz, d = dx * W.nx + dz * W.nz; if (d > -.1 && d < .5 && u > 0 && u < W.L) o.push({ s: u, w: s.w, h: s.h, y: s.y - W.y0, c: s.c }); } return o; }
+  ready(px, pz) { if (!this.on || performance.now() - this.t0 > 2500 && !this.n) return true; const [tx, ty] = this.w.f.tileAt(15, px, pz); return this.tiles.get(Math.floor(tx) + '/' + Math.floor(ty)) === 1; }
   update(px, pz) {
-    if (!this.on || !this.w) return; const w = this.w, R = this.q.photoR, [tx, ty] = w.f.tileAt(15, px, pz); for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) { const x = Math.floor(tx + i * .22), y = Math.floor(ty + j * .22); this.tile(x, y); }
-    const J = this.jobs.shift(); if (J) { const [p, T, im] = J; this.bake(p, T.filter(([W]) => !W.c.dead && W.c.fst?.g === W.c.fac), im); im.close(); this.shots++; return; }
-    if (!this.n || this.tick++ % 8) return; let bud = 26;
+    if (!this.w) return; const w = this.w, R = this.q.photoR; if (this.on) { const [tx, ty] = w.f.tileAt(15, px, pz); for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) this.tile(Math.floor(tx + i * .22), Math.floor(ty + j * .22)); }
+    if (this.tick++ % 6 || !this.ready(px, pz)) return; let bud = 24; const list = [];
     for (const c of w.cells.values()) { // murs à préparer, du plus proche au plus loin
       if (c.lod !== 0 || !c.fac || c.dead || c.d > R) continue; const n = c.fac.length / 12; if (!c.fst || c.fst.g !== c.fac) c.fst = { g: c.fac, s: new Uint8Array(n) };
-      const L = []; for (let k = 0; k < n; k++) if (!c.fst.s[k]) { const i = k * 12, d = Math.hypot((c.fac[i] + c.fac[i + 2]) / 2 - px, (c.fac[i + 1] + c.fac[i + 3]) / 2 - pz); if (d < R) L.push([d, k]); } L.sort((a, b) => a[0] - b[0]);
-      for (const [, k] of L) { if (bud-- <= 0) break; const W = this.plan(c, k * 12); c.fst.s[k] = 1; if (!W) { (c.fst.miss ??= []).push(k); continue; } W.k = k; for (const g of W.seg) { let t = this.todo.get(g.q.p); if (!t) this.todo.set(g.q.p, t = []); t.push([W, g]); } }
-      if (c.fst.miss?.length && c.fst.m !== this.stamp) { c.fst.m = this.stamp; for (const k of c.fst.miss) c.fst.s[k] = 0; c.fst.miss = []; }
+      const L = []; for (let k = 0; k < n; k++) if (!c.fst.s[k]) { const i = k * 12, d = segDist(px, pz, c.fac[i], c.fac[i + 1], c.fac[i + 2], c.fac[i + 3])[0]; if (d < R) L.push([d, k]); } L.sort((a, b) => a[0] - b[0]);
+      for (const [d, k] of L) { if (bud-- <= 0) break; c.fst.s[k] = 1; const W = this.wall(c, k * 12); if (W.st === 5 || W.st === 7 || W.st === 10 || W.st === 13 || W.L < .9) continue; const key = c.x + '/' + c.y + '/' + k, shops = this.shops(c, W), me = this.memo.get(key); const L1 = { c, k, W, d, shops, try: this.stamp }; this.live.set(key, L1);
+        if (me) { list.push({ key, W, shops, D: me }); continue; } const seg = this.on && W.L > 2.6 ? this.plan(c, k * 12) : null; if (!seg) { list.push({ key, W, shops, col: c.bcol?.get(c.fac[k * 12 + 11]) }); continue; }
+        this.ask(key, L1, seg); }
     }
-    for (let u = 0; u < 3 && this.busy + this.jobs.length < 6 && this.todo.size; u++) { let b = null, bd = 1e9; for (const [p, T] of this.todo) { let d = Math.hypot(p.x - px, p.z - pz); if (d > R * 1.6) { this.todo.delete(p); for (const [W] of T) if (!W.slot) W.c.fst.s[W.k] = 0; continue; } d -= T.length; if (d < bd) { bd = d; b = p; } } if (b) { const T = this.todo.get(b); this.todo.delete(b); this.shoot(b, T); } }
+    if (list.length) this.ws[0].postMessage({ type: 'dress', gen: this.gen, list });
+    if (this.on && this.stamp !== this.seen) { let left = 0, n = 0; for (const [key, L] of this.live) { if (L.try === this.stamp || this.memo.has(key) || L.ask || !this.alive(L)) continue; if (n++ > 14) { left = 1; break; } L.try = this.stamp; const seg = L.W.L > 2.6 ? this.plan(L.c, L.k * 12) : null; if (seg) this.ask(key, L, seg); } if (!left) this.seen = this.stamp; }
+    while (this.busy < 6 && this.todo.size) { let b = null, bd = 1e9; for (const [p, T] of this.todo) { const d = Math.hypot(p.x - px, p.z - pz) - T.length; if (d < bd) { bd = d; b = p; } }
+      const T = this.todo.get(b); this.todo.delete(b); const V = []; if (b.pano && !b.pro && !b.fit) for (const c of w.cells.values()) if (c.lod === 0 && c.fac) for (let i = 0, F = c.fac; i < F.length; i += 12) if (Math.hypot((F[i] + F[i + 2]) / 2 - b.x, (F[i + 1] + F[i + 3]) / 2 - b.z) < 70) V.push(F[i], F[i + 1], F[i + 2], F[i + 3], F[i + 4] + F[i + 5]);
+      // un même mur doit rester chez le même ouvrier : on partage par mur, pas par photo
+      const by = this.ws.map(() => []); for (const t of T) by[Math.abs(Math.floor(t.W.ax / 45) + Math.floor(t.W.az / 45)) % this.ws.length].push(t); by.forEach((l, i) => { if (!l.length) return; this.busy++; this.ws[i].postMessage({ type: 'photo', gen: this.gen, p: { ...b, y: this.w.ground(b.x, b.z)[0] + b.h }, V: new Float32Array(V), T: l }); }); }
   }
-  async shoot(p, T) { // télécharge un panorama puis le projette
-    this.busy++; const g = this.gen;
-    try {
-      const r = await fetch(`${API}/pictures/${p.id}/sd.jpg`); if (!r.ok) throw 0; const im = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' }); if (g !== this.gen) { im.close(); return; }
-      this.jobs.push([p, T, im]);
-    } catch { for (const [W] of T) W.lost = true; } finally { if (g === this.gen) this.busy--; }
+  ask(key, L, seg) { L.ask = 1; for (const g of seg) { g.q.p.used = 1; let t = this.todo.get(g.q.p); if (!t) this.todo.set(g.q.p, t = []); t.push({ key, W: L.W, shops: L.shops, n: seg.length, a: g.a, b: g.b }); } }
+  get left() { return this.todo.size + this.busy; }
+  recv(m) {
+    if (m.gen !== this.gen) return; if (m.done) { this.busy--; this.shots++; return; } if (m.fit) return; const L = this.live.get(m.key); if (!L) return; const { c, k, W } = L; if (c.dead || c.fst?.g !== c.fac) { this.live.delete(m.key); return; } L.ask = 0; if (m.none) return; if (m.D) this.memo.set(m.key, m.D);
+    if (L.P && !m.D && m.col === undefined) return; if (L.P) { this.wipe(L); L.P.walls.splice(L.P.walls.indexOf(L), 1); } // la façade mesurée remplace la façade devinée
+    if (!this.put(L, m.g)) { c.fst.s[k] = 2; return; }
+    if (m.col) this.paint(c, c.fac[k * 12 + 11], m.col); this.attach(L, m.col || c.bcol?.get(c.fac[k * 12 + 11]) || W.col);
   }
-  analyse(im, p) { // ligne de ciel et exposition, sur une copie réduite
-    const w = 512, h = p.pano ? 256 : 384, cv = this.cv ??= document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(im, 0, 0, w, h); const d = c.getImageData(0, 0, w, h).data, sky = new Float32Array(w), f = p.fov ? Math.tan(p.fov / 2 * D) : 0, asp = im.width / im.height;
-    const el = (x, y) => { if (!f) return (.5 - (y + .5) / h) * Math.PI; const tx = ((x + .5) / w - .5) * 2 * f, ty = (.5 - (y + .5) / h) * 2 * f / asp; return Math.atan2(ty, Math.hypot(1, tx)); }, hz = f ? h * .52 | 0 : h * .5 | 0; let s = 0, n = 0;
-    for (let x = 0; x < w; x++) { let y = f ? 1 : h * .03 | 0, i = (y * w + x) * 4, R = d[i], G = d[i + 1], B = d[i + 2]; const lum = () => R * .3 + G * .5 + B * .2; let top = y; if (lum() > 95 && B > R - 22) for (; y < hz; y++) { i = (y * w + x) * 4; const e = Math.max(Math.abs(d[i] - R), Math.abs(d[i + 1] - G), Math.abs(d[i + 2] - B)); if (e > 24) { let j = 0; for (let k = 2; k < h * .045 && !j; k++) { const q = ((y + k) * w + x) * 4; if (y + k < hz && Math.max(Math.abs(d[q] - R), Math.abs(d[q + 1] - G), Math.abs(d[q + 2] - B)) < 20) j = k; } if (!j) break; y += j - 1; continue; } R += (d[i] - R) * .3; G += (d[i + 1] - G) * .3; B += (d[i + 2] - B) * .3; top = y + 1; } sky[x] = top; }
-    const m = new Float32Array(w); for (let x = 0; x < w; x++) { const a = [-3, -2, -1, 0, 1, 2, 3].map(k => sky[(x + k + w) % w]).sort((a, b) => a - b); m[x] = a[3]; }
-    for (let x = 0; x < w; x += 2) for (let y = Math.ceil(m[x]) + 1; y < hz * 1.08; y += 2) { const i = (y * w + x) * 4, l = ((d[i] / 255) ** 2.2 * .3 + (d[i + 1] / 255) ** 2.2 * .59 + (d[i + 2] / 255) ** 2.2 * .11); s += l; n++; }
-    const o = new Float32Array(w); for (let x = 0; x < w; x++) o[x] = m[x] <= (f ? 1 : h * .03 + 1) ? 2 : el(x, m[x]); const tx = new THREE.DataTexture(o, w, 1, THREE.RedFormat, THREE.FloatType); tx.magFilter = tx.minFilter = THREE.NearestFilter; tx.wrapS = THREE.RepeatWrapping; tx.needsUpdate = true;
-    return { tx, o, mean: n ? s / n : .3, d, w, h, f, asp };
+  put(L, g) { // range la géométrie dans une réserve ; libère au besoin celle dont tous les murs sont loin
+    if (!g.n || g.n > PV || g.i.length > PI) return false;
+    for (let t = 0; t <= this.pages.length; t++) { const P = this.pages[this.page];
+      if (P.v + g.n <= PV && P.n + g.i.length <= PI) { P.p.array.set(g.p, P.v * 3); P.nr.array.set(g.nr, P.v * 4); P.c.array.set(g.c, P.v * 4); P.k.array.set(g.k, P.v * 4); for (let i = 0; i < g.i.length; i++) P.i.array[P.n + i] = g.i[i] + P.v; for (const [a, s] of [[P.p, 3], [P.nr, 4], [P.c, 4], [P.k, 4]]) { a.addUpdateRange(P.v * s, g.n * s); a.needsUpdate = true; } P.i.addUpdateRange(P.n, g.i.length); P.i.needsUpdate = true; L.P = P; L.at = [P.n, g.i.length]; P.v += g.n; P.n += g.i.length; P.walls.push(L); P.g.setDrawRange(0, P.n); P.m.visible = true; return true; }
+      const nx = (this.page + 1) % this.pages.length, N = this.pages[nx], [x, z] = this.pos || [0, 0]; if (N.walls.some(L => this.alive(L) && segDist(x, z, L.W.ax, L.W.az, L.W.ax + L.W.tx * L.W.L, L.W.az + L.W.tz * L.W.L)[0] < this.q.photoR * 1.15)) return false; for (const L of N.walls) this.drop(L); N.v = N.n = 0; N.walls = []; N.g.setDrawRange(0, 0); N.m.visible = false; this.page = nx; }
+    return false;
   }
-  gain(A, W, g, p, py) { // exposition propre à chaque mur : les façades à l'ombre sur la photo sont éclaircies, le jeu remet son propre soleil
-    let s = 0, n = 0, no = 0; for (let i = 0; i < 9; i++) for (let j = 1; j < 9; j++) {
-      const q = g.a + (g.b - g.a) * (i + .5) / 9, dx = W.ax + W.tx * q - p.x, dz = W.az + W.tz * q - p.z, dy = W.y0 + W.H * W.kH * j / 9 - py, L = Math.hypot(dx, dz), el = Math.atan2(dy, L); let h = Math.atan2(dx, -dz) - p.az; h = Math.atan2(Math.sin(h), Math.cos(h)); let u = .5 + h / 6.2831853, v = .5 - el / Math.PI;
-      if (A.f) { const c = Math.cos(h); if (c < .25) continue; u = .5 + Math.tan(h) / (2 * A.f); v = .5 - dy / L / c / (2 * A.f) * A.asp; } if (u < 0 || u >= 1 || v < 0 || v >= 1) continue; const x = u * A.w | 0; if (el > A.o[x] - .01) { no++; continue; }
-      const k = ((v * A.h | 0) * A.w + x) * 4, D = A.d; s += (D[k] / 255) ** 2.2 * .3 + (D[k + 1] / 255) ** 2.2 * .59 + (D[k + 2] / 255) ** 2.2 * .11; n++;
-    }
-    if (no > (n + no) * .42 || n + no < 52) return 0; // la photo montre surtout du ciel ici : elle ne correspond pas à ce mur
-    const m = Math.max(.012, n > 6 ? s / n : A.mean); return clamp((.36 / m) ** .72, .55, 3.4);
+  wipe(L) { L.P.i.array.fill(0, L.at[0], L.at[0] + L.at[1]); L.P.i.addUpdateRange(...L.at); L.P.i.needsUpdate = true; }
+  alive(L) { return !L.c.dead && L.c.fst?.g === L.c.fac; }
+  drop(L) { this.live.delete(L.c.x + '/' + L.c.y + '/' + L.k); if (!this.alive(L)) return; L.c.fst.s[L.k] = 0; for (const [a, o, s] of L.saved || []) { a.array.set(s, o); a.addUpdateRange(o, s.length); a.needsUpdate = true; } L.saved = null; }
+  sweep(px, pz) { this.pos = [px, pz]; if (this.tick % 45) return; for (const P of this.pages) { P.walls = P.walls.filter(L => { if (this.alive(L)) return true; this.wipe(L); return false; }); if (!P.walls.length && P.v) { P.v = P.n = 0; P.g.setDrawRange(0, 0); P.m.visible = false; } } } // murs déchargés
+  paint(c, b, col) { // la couleur mesurée vaut pour tout le bâtiment, même vu de loin
+    c.bcol ??= new Map(); if (c.bcol.has(b) || !c.blds) return; c.bcol.set(b, col); const a = c.wallMesh.geometry.attributes.aC, A = a.array, v0 = c.blds[b * 2], v1 = c.blds[b * 2 + 1]; if (!(v1 > v0)) return; const o = [A[v0 * 4], A[v0 * 4 + 1], A[v0 * 4 + 2]]; for (let v = v0; v < v1; v++) if (A[v * 4] === o[0] && A[v * 4 + 1] === o[1] && A[v * 4 + 2] === o[2]) { A[v * 4] = col[0]; A[v * 4 + 1] = col[1]; A[v * 4 + 2] = col[2]; } a.addUpdateRange(v0 * 4, (v1 - v0) * 4); a.needsUpdate = true;
   }
-  align(A, p) { // recale la photo (position GPS, cap) : sa ligne de toits doit coïncider avec celle des bâtiments autour
-    if (A.f || p.fit || p.pro) return; // les relevés professionnels sont déjà justes à mieux que notre recalage
-    p.fit = 1; const N = 512, K = Math.PI * 2 / N, V = []; for (const c of this.w.cells.values()) if (c.lod === 0 && c.fac) for (let i = 0, F = c.fac; i < F.length; i += 12) if (Math.hypot((F[i] + F[i + 2]) / 2 - p.x, (F[i + 1] + F[i + 3]) / 2 - p.z) < 70) V.push(i, F);
-    if (V.length < 16) return; const y = this.w.ground(p.x, p.z)[0] + p.h, pred = new Float32Array(N), st = 1.5, r = 3, kk = 20; let known = 0; for (let x = 0; x < N; x += 2) if (A.o[x] < 1.4) known++; if (known < N * .2) return;
-    const err = (ox, oz) => { pred.fill(.03); const X = p.x + ox, Z = p.z + oz;
-      for (let v = 0; v < V.length; v += 2) { const i = V[v], F = V[v + 1], ax = F[i] - X, az = F[i + 1] - Z, bx = F[i + 2] - X, bz = F[i + 3] - Z, L = Math.hypot(bx - ax, bz - az), nx = (bz - az) / L, nz = -(bx - ax) / L, D = ax * nx + az * nz, h = F[i + 4] + F[i + 5] - y; if (Math.abs(D) < .3) continue;
-        let a = Math.atan2(ax, -az), b = Math.atan2(bx, -bz), d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); if (d < 0) { a += d; d = -d; } for (let q = Math.ceil(a / K), e = Math.floor((a + d) / K); q <= e; q++) { const t = D / (Math.sin(q * K) * nx - Math.cos(q * K) * nz); if (t > 0) { const l = h / Math.hypot(h, t), j = q & 511; if (l > pred[j]) pred[j] = l; } } }
-      let B = [9, 0]; const z0 = Math.round((p.az - Math.PI) / K); for (let k = -kk; k <= kk; k++) { let e = 0; for (let x = 0; x < N; x += 2) { if (A.o[x] < 1.4) e += Math.min(.3, Math.abs(m[x] - pred[(x + z0 + k + 2048) & 511])); } e = e / known + Math.abs(k) * .0007; if (e < B[0]) B = [e, k]; } return B; };
-    const m = A.o.map(v => Math.sin(Math.min(v, 1.4))), e0 = err(0, 0); let b = [e0[0], e0[1], 0, 0]; for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { if (!i && !j) continue; const e = err(i * st, j * st), c = e[0] + Math.hypot(i, j) * .0022; if (c < b[0]) b = [c, e[1], i * st, j * st]; }
-    p.err = b[0]; p.az += b[1] * K; p.x += b[2]; p.z += b[3]; p.mv = b.slice(1); p.e0 = e0[0];
-  }
-  room(w, h, px, pz) { // place dans l'atlas ; libère la couche dont tous les murs sont loin
-    for (let k = 0; k <= this.lay.length; k++) { const l = this.lay[this.layer]; if (l.x + w > SZ) { l.y += l.h; l.x = 0; l.h = 0; } if (l.y + h <= SZ) { const o = [this.layer, l.x, l.y]; l.x += w; l.h = Math.max(l.h, h); return o; }
-      const nx = (this.layer + 1) % this.lay.length, m = this.lay[nx]; if (m.walls.some(W => !W.c.dead && W.c.fst?.g === W.c.fac && Math.hypot(W.x - px, W.z - pz) < this.q.photoR * 1.25)) return null; for (const W of m.walls) this.drop(W); this.lay[nx] = { walls: [], x: 0, y: 0, h: 0, fresh: true }; this.layer = nx; }
-    return null;
-  }
-  drop(W) { if (W.c.dead || W.c.fst?.g !== W.c.fac) return; W.c.fst.s[W.k] = 0; for (const [a, o, s] of W.saved || []) { a.array.set(s, o); a.addUpdateRange(o, s.length); a.needsUpdate = true; } W.slot = null; }
-  bake(p, T, im) {
-    const A = this.analyse(im, p); this.align(A, p); const py = this.w.ground(p.x, p.z)[0] + p.h, U = this.mat.uniforms, by = new Map(), G = 3;
-    for (const [W, g] of T) {
-      if (W.kH === undefined) { // la vraie hauteur se lit sur la ligne de ciel : on ajuste la photo à notre mur
-        const v = []; if (W.H < 30) for (let k = 1; k < 8; k++) { const s = g.a + (g.b - g.a) * k / 8, dx = W.ax + W.tx * s - p.x, dz = W.az + W.tz * s - p.z, h = Math.atan2(dx, -dz) - p.az; let col = .5 + Math.atan2(Math.sin(h), Math.cos(h)) / 6.2831853; if (A.f) { const c = Math.cos(h); if (c < .25) continue; col = .5 + Math.tan(h) / (2 * A.f); if (col < 0 || col > 1) continue; } const e = A.o[Math.floor(col * 512) & 511]; if (e < 1.4) v.push((py + Math.hypot(dx, dz) * Math.tan(e) - W.y0) / W.H); } v.sort((a, b) => a - b); const k = v.length > 2 ? v[v.length >> 1] : 1; W.kH = k > .55 && k < 1 ? k : 1;
-      }
-      if (!(g.gn = this.gain(A, W, g, p, py))) continue;
-      if (!W.slot) { const m = clamp(300 / W.d, 9, this.q.photoPx), w = Math.min(1400, Math.ceil(W.L * m)), h = Math.min(1100, Math.ceil(W.H * m)), o = this.room(w + G * 2, h + G * 2, W.x, W.z); if (!o) { W.c.fst.s[W.k] = 2; continue; } W.slot = { l: o[0], x: o[1] + G, y: o[2] + G, w, h }; this.lay[o[0]].walls.push(W); this.attach(W); }
-      let l = by.get(W.slot.l); if (!l) by.set(W.slot.l, l = []); l.push([W, g]);
-    }
-    if (!by.size) { A.tx.dispose(); return; }
-    const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.flipY = false; t.needsUpdate = true; U.t.value = t; U.sky.value = A.tx; U.p.value.set(p.x, py, p.z); U.az.value = p.az; U.flat_.value = A.f; U.asp.value = A.asp;
-    const r = this.r, ac = r.autoClear, old = r.getRenderTarget(), info = r.info.autoReset; r.autoClear = false; let left = by.size;
-    for (const [l, Q] of by) {
-      const c = [], w = [], e = [], ix = []; for (const [W, g] of Q) { const S = W.slot, a = Math.max(-G / S.w * W.L, g.a - .35), b = Math.min(W.L * (1 + G / S.w), g.b + .35), ea = g.a <= 0 ? 9 : 0, eb = g.b >= W.L - .01 ? 9 : 0, gn = g.gn; const v = c.length / 2, y0 = -G / S.h, y1 = 1 + G / S.h;
-        for (const [s, y] of [[a, y0], [b, y0], [b, y1], [a, y1]]) { c.push((S.x + (1 - s / W.L) * S.w) / SZ * 2 - 1, (S.y + y * S.h) / SZ * 2 - 1); w.push(W.ax + W.tx * s, W.y0 + y * W.H * W.kH, W.az + W.tz * s); e.push(s - a + ea, b - s + eb, gn); } ix.push(v, v + 1, v + 2, v, v + 2, v + 3); }
-      if (!ix.length) { left--; continue; } const ge = this.quad.geometry; ge.dispose(); const B = this.quad.geometry = new THREE.BufferGeometry(); B.setAttribute('c', new THREE.Float32BufferAttribute(c, 2)); B.setAttribute('w', new THREE.Float32BufferAttribute(w, 3)); B.setAttribute('e', new THREE.Float32BufferAttribute(e, 3)); B.setIndex(ix);
-      r.setRenderTarget(this.rt, l); if (this.lay[l].fresh) { this.lay[l].fresh = false; const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(); r.setClearColor(0, 0); r.clear(true, false, false); r.setClearColor(cc, ca); } this.rt.texture.generateMipmaps = --left === 0; r.render(this.scene, this.cam);
-    }
-    this.rt.texture.generateMipmaps = true; r.setRenderTarget(old); r.autoClear = ac; t.dispose(); A.tx.dispose();
-  }
-  attach(W) { // branche le mur sur l'atlas et retire les ornements devinés, que la photo remplace
-    const c = W.c, F = c.fac, i = W.i, g = c.wallMesh.geometry, S = W.slot; let a = g.attributes.aP; if (!a) { a = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aP', a); }
-    const v0 = F[i + 6], v1 = F[i + 7], v2 = F[i + 8]; for (let v = v0; v < v1; v++) { a.array[v * 4] = S.l + S.x / SZ; a.array[v * 4 + 1] = S.y / SZ; a.array[v * 4 + 2] = S.w / SZ / W.L; a.array[v * 4 + 3] = S.h / SZ / W.H; } a.addUpdateRange(v0 * 4, (v1 - v0) * 4); a.needsUpdate = true;
-    W.saved = [[a, v0 * 4, new Float32Array((v1 - v0) * 4)]]; const hide = (at, s, n) => { if (n <= 0) return; W.saved.push([at, s * 3, at.array.slice(s * 3, (s + n) * 3)]); for (let k = 1; k < n; k++) at.array.copyWithin((s + k) * 3, s * 3, s * 3 + 3); at.addUpdateRange(s * 3, n * 3); at.needsUpdate = true; };
+  attach(L, col) { // le mur dessiné de loin devient uni, ses ornements laissent place à la façade détaillée
+    const { c, k } = L, F = c.fac, i = k * 12, g = c.wallMesh.geometry; let a = g.attributes.aP; if (!a) { a = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aP', a); }
+    const v0 = F[i + 6], v1 = F[i + 7], v2 = F[i + 8]; for (let v = v0; v < v1; v++) { a.array[v * 4] = 1; for (let j = 0; j < 3; j++) a.array[v * 4 + 1 + j] = col[j] / 255; } a.addUpdateRange(v0 * 4, (v1 - v0) * 4); a.needsUpdate = true;
+    if (L.saved) return; L.saved = [[a, v0 * 4, new Float32Array((v1 - v0) * 4)]]; const hide = (at, s, n) => { if (n <= 0) return; L.saved.push([at, s * 3, at.array.slice(s * 3, (s + n) * 3)]); for (let j = 1; j < n; j++) at.array.copyWithin((s + j) * 3, s * 3, s * 3 + 3); at.addUpdateRange(s * 3, n * 3); at.needsUpdate = true; };
     hide(g.attributes.position, v1, v2 - v1); if (c.railMesh) hide(c.railMesh.geometry.attributes.position, F[i + 9], F[i + 10] - F[i + 9]);
-    const sm = c.signMesh; if (sm) for (const s of sm.userData.items) if (!s.k && segDist(s.x, s.z, F[i], F[i + 1], F[i + 2], F[i + 3])[0] < .4) hide(sm.geometry.attributes.position, s.v, s.n);
   }
 }

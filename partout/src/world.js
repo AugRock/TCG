@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.js';
 import { Dem, demZoom } from './dem.js';
 import { hash, clamp } from './geo.js';
-import { chunkMat, plain, patch, U, carMaterial } from './materials.js';
+import { chunkMat, plain, patch, U, LEAFV, carMaterial } from './materials.js';
 import { treeGeo, propGeos, simpleCar, tinyCar } from './models.js';
 import { EdgeGrid } from './buildings.js';
 import { signAtlas } from './signs.js';
@@ -14,9 +14,9 @@ export class World {
     this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, demZoom(frame)); this.cells = new Map(); this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
     this.root = new THREE.Group(); scene.add(this.root); this.seq = 0; this.wait = new Map(); this.busy = []; this.queue = []; this.bm = { drop: 0 };
     this.workers = Array.from({ length: q.workers }, () => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.load = 0; w.onmessage = e => { const { id, r, err } = e.data, p = this.wait.get(id); if (!p) return; this.wait.delete(id); w.load--; err ? p.no(err) : p.ok(r); }; w.onerror = e => this.errors.push('worker ' + e.message); w.postMessage({ id: 0, type: 'init', lat: frame.lat, lon: frame.lon, release, imagery }); return w; });
-    this.trees = [0, 1].map(l => [0, 1, 2, 3].map(t => treeGeo(t, l))); const CK = ['hatch', 'suv', 'sedan', 'van']; this.carGeo = [CK.map(k => simpleCar(k, true)), CK.map(k => simpleCar(k)), CK.map(k => tinyCar(k))]; this.carMat = carMaterial(); this.pool = null; this.clear = null; this.propMat = plain({ vertexColors: true, roughness: .7, metalness: .1 }, 'prop'); this.headMat = plain({ color: 0xfff2dc, roughness: .4 }, 'lampHead');
-    const L = M.leaves; this.leafDepth = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: .4, side: THREE.DoubleSide }), { key: 'leafDepth' });
-    this.leafDepth.onBeforeCompile = sh => { Object.assign(sh.uniforms, { uL: { value: M.textures.fol }, uSeason: U.uSeason }); sh.vertexShader = 'attribute vec4 aL;varying vec3 vQ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvQ=vec3(uv,aL.x);').replace('#include <uv_vertex>', '#include <uv_vertex>'); sh.fragmentShader = 'precision highp sampler2DArray;uniform sampler2DArray uL;uniform float uSeason;varying vec3 vQ;\n' + sh.fragmentShader.replace('#include <alphatest_fragment>', 'float ly=vQ.z;if(ly>-.5){if(ly<.5&&uSeason>.75)ly=1.;if(texture(uL,vec3(vQ.xy,ly)).a<.4)discard;}'); };
+    this.trees = [0, 1, 2, 3].map(l => [0, 1, 2, 3].map(t => treeGeo(t, l & 1, l > 1))); const CK = ['hatch', 'suv', 'sedan', 'van']; this.carGeo = [CK.map(k => simpleCar(k, true)), CK.map(k => simpleCar(k)), CK.map(k => tinyCar(k))]; this.carMat = carMaterial(); this.pool = null; this.spot = null; this.propMat = plain({ vertexColors: true, roughness: .8, metalness: .05, flatShading: true }, 'prop'); this.headMat = plain({ color: 0xfff2dc, roughness: .4 }, 'lampHead');
+    this.leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    this.leafDepth.onBeforeCompile = sh => { sh.uniforms.uSeason = U.uSeason; sh.uniforms.uTime = U.uTime; sh.vertexShader = 'attribute vec4 aL;uniform float uSeason,uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + LEAFV); };
     this.leafDepth.customProgramCacheKey = () => 'leafDepth';
   }
   dispose() { this.workers.forEach(w => w.terminate()); this.scene.remove(this.root); for (const c of this.cells.values()) this.free(c); for (const n of this.nodes.values()) this.freeNode(n); }
@@ -75,7 +75,7 @@ export class World {
 
   geo(d, attrs) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.nr, 4, true)); for (const [n, k, s, nm] of attrs) g.setAttribute(n, new THREE.BufferAttribute(d[k], s, nm)); g.setIndex(new THREE.BufferAttribute(d.i, 1)); return g; }
   buildCell(c, d, lod) {
-    if (this.clear && d.cars?.length) { const o = []; for (let i = 0; i < d.cars.length; i += 5) if (Math.hypot(d.cars[i] - this.clear[0], d.cars[i + 2] - this.clear[1]) > 11) o.push(...d.cars.slice(i, i + 5)); d.cars = o; }
+    if (this.spot && d.cars?.length) { const o = []; for (let i = 0; i < d.cars.length; i += 5) if (Math.hypot(d.cars[i] - this.spot[0], d.cars[i + 2] - this.spot[1]) > this.spot[2]) o.push(...d.cars.slice(i, i + 5)); d.cars = o; }
     const old = c.group, G = new THREE.Group(), M = this.M; G.position.set(d.ox, 0, d.oz); c.ox = d.ox; c.oz = d.oz; c.s = d.s; this.cc = d.cc || this.cc;
     let mask = null; if (d.mask) { mask = new THREE.DataTexture(new Uint8Array(d.mask.buffer), 512, 512, THREE.RGBAFormat); mask.magFilter = THREE.LinearFilter; mask.minFilter = THREE.LinearMipmapLinearFilter; mask.generateMipmaps = true; mask.needsUpdate = true; }
     const none = this.noMask ??= (() => { const t = new THREE.DataTexture(new Uint8Array([0, 60, 0, 255]), 1, 1); t.needsUpdate = true; return t; })();
@@ -90,8 +90,8 @@ export class World {
       this.props(G, d, add); if (d.signs.length) sm = signAtlas(G, d, U);
       const cg = new EdgeGrid(16); for (let i = 0; i < d.edges.length; i += 4) cg.add(d.edges[i], d.edges[i + 1], d.edges[i + 2], d.edges[i + 3], 0);
       for (let i = 0; i < d.trees.length; i += 6) if (d.trees[i + 4] < 3) { const x = d.trees[i], z = d.trees[i + 2], r = .22; cg.add(x - r, z - r, x + r, z - r, 1); cg.add(x + r, z - r, x + r, z + r, 1); cg.add(x + r, z + r, x - r, z + r, 1); cg.add(x - r, z + r, x - r, z - r, 1); }
-      for (let i = 0; i < d.cars.length; i += 5) { const x = d.cars[i], z = d.cars[i + 2], a = d.cars[i + 3], cx = Math.cos(a), cz = -Math.sin(a), P = [[-2.1, -.85], [2.1, -.85], [2.1, .85], [-2.1, .85]].map(([u, v]) => [x + cx * u - cz * v, z + cz * u + cx * v]); for (let k = 0; k < 4; k++) cg.add(P[k][0], P[k][1], P[(k + 1) % 4][0], P[(k + 1) % 4][1], 1); }
-      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, fac: wm && d.fac, wallMesh: wm, railMesh: rm, signMesh: sm };
+      for (let i = 0; i < d.cars.length; i += 5) { const x = d.cars[i], z = d.cars[i + 2], a = d.cars[i + 3], cx = Math.cos(a), cz = -Math.sin(a), P = [[-2.1, -.85], [2.1, -.85], [2.1, .85], [-2.1, .85]].map(([u, v]) => [x + cx * u - cz * v, z + cz * u + cx * v]); for (let k = 0; k < 4; k++) cg.add(P[k][0], P[k][1], P[(k + 1) % 4][0], P[(k + 1) % 4][1], 2); }
+      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
     } else c.next = { col: null, surf: null, decks: null, fac: null };
     this.plant(G, d, lod);
     if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; Object.assign(c, c.next); if (lod) c.lamps = null;
@@ -99,13 +99,20 @@ export class World {
   }
   plant(G, d, lod) {
     const by = [[], [], [], []], m = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(); for (let i = 0; i < d.trees.length; i += 6) by[d.trees[i + 4]].push(i);
-    by.forEach((l, t) => { if (!l.length || lod && t === 3) return; const src = this.trees[lod ? 1 : 0][t], g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); g.setIndex(src.index); const sd = new Float32Array(l.length), h = new THREE.InstancedMesh(g, this.M.leaves, l.length);
+    by.forEach((l, t) => { if (!l.length || lod && t === 3) return; const src = this.trees[(lod ? 1 : 0) + (U.uSeason.value > .75 ? 2 : 0)][t], g = new THREE.BufferGeometry(); for (const k in src.attributes) g.setAttribute(k, src.attributes[k]); const sd = new Float32Array(l.length), h = new THREE.InstancedMesh(g, this.M.leaves, l.length);
       l.forEach((i, n) => { const k = d.trees[i + 3], e = d.trees[i + 5]; sd[n] = (e * 7.3) % 1; q.setFromAxisAngle(Y, e * 40); v.set(d.trees[i] - d.ox, d.trees[i + 1], d.trees[i + 2] - d.oz); s.set(k * (.9 + e % .2), k * (.92 + (e * 3) % .25), k * (.9 + e % .2)); h.setMatrixAt(n, m.compose(v, q, s)); }); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(sd, 1)); h.castShadow = !lod; h.receiveShadow = !lod; h.customDepthMaterial = this.leafDepth; G.add(h); });
   }
   inst(G, g, mat, a, st, d, cast, tint) { const n = a.length / st, h = new THREE.InstancedMesh(g, mat, n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), c = new THREE.Color(); for (let i = 0; i < n; i++) { q.setFromAxisAngle(Y, a[i * st + 3]); h.setMatrixAt(i, m.compose(v.set(a[i * st] - d.ox, a[i * st + 1], a[i * st + 2] - d.oz), q, s)); if (tint) h.setColorAt(i, c.set(tint(a[i * st + 4]))); } h.castShadow = cast; h.receiveShadow = true; G.add(h); return h; }
   props(G, d) {
     this.pg ??= propGeos(d.cc); for (const k in d.props) if (this.pg[k]) { this.inst(G, this.pg[k], this.propMat, d.props[k], 4, d, true); if (k === 'lamp') this.inst(G, this.pg.lampHead, this.headMat, d.props[k], 4, d, false); }
     const P = []; for (let i = 0; i < d.cars.length; i += 5) { const h = d.cars[i + 4], k = h < .5 ? 0 : h < .74 ? 1 : h < .93 ? 2 : 3, a = d.cars[i + 3], c = Math.cos(a), s = Math.sin(a), [x, y, z] = [d.cars[i], d.cars[i + 1], d.cars[i + 2]]; P.push({ x, z, k, m: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1], c: new THREE.Color(k === 3 ? '#ecebe6' : CARCOL[Math.floor((h * 97) % 1 * CARCOL.length)]) }); } G.userData.park = P; this.carsDirty = true;
+  }
+  // Dégage les voitures garées autour d'un point (départ, remise sur la route), même dans les morceaux de ville déjà construits
+  clear(x, z, r = 11) {
+    this.spot = [x, z, r]; for (const c of this.cells.values()) {
+      const u = c.group?.userData; if (!u?.park) continue; const n = u.park.length; u.park = u.park.filter(p => Math.hypot(p.x - x, p.z - z) > r); if (u.park.length === n) continue; this.carsDirty = true;
+      if (c.col) for (const [k, l] of c.col.m) c.col.m.set(k, l.filter(e => e[4] !== 2 || Math.hypot((e[0] + e[2]) / 2 - x, (e[1] + e[3]) / 2 - z) > r + 2.3));
+    }
   }
   // voitures garées : trois niveaux de détail selon la distance, regroupées par modèle
   detail(px, pz) {

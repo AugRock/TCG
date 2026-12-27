@@ -65,6 +65,8 @@ export function segDist(px, pz, ax, az, bx, bz) {
   return [Math.hypot(ax + dx * t - px, az + dz * t - pz), t];
 }
 
+// Couleur de crépi : plus franche et un peu plus sombre, le soleil du jeu fait le reste
+const punch = (c, j = 0) => { const l = c[0] * .3 + c[1] * .59 + c[2] * .11, k = l > 150 ? 1.55 : 1.3; return c.map(v => clamp(Math.round((l + (v - l) * k) * .93 + j), 12, 240)); };
 // Prépare tous les bâtiments d'une tuile : mitoyenneté, hauteur, style, couleurs.
 export function prepare(list, cc, lat, lon = 0) {
   const west = NAM.has(cc) && lon < -104 && lon > -170;
@@ -164,7 +166,7 @@ export function prepare(list, cc, lat, lon = 0) {
       style === S.HAUSS || style === S.STONE ? PAL.stone : style === S.BRICK ? (NAM.has(cc) ? PAL.brickNY : PAL.brick) : style === S.GLASS ? PAL.glass : style === S.METAL ? PAL.metal : style === S.SIDING ? PAL.siding
         : style === S.PANEL ? PAL.concrete : west && style === S.RENDER ? (s < .75 ? PAL.pastel : PAL.warm) : style === S.ASIA ? PAL.asia : WARM.has(cc) ? PAL.warm : ['DE', 'AT', 'CZ', 'PL', 'HU', 'SK', 'CH', 'SE', 'NO', 'FI', 'RU', 'UA', 'EE', 'LV', 'LT'].includes(cc) ? PAL.pastel
           : style === S.CLASSIC || style === S.HOUSE ? PAL.cream : PAL.modern, s2);
-    const j = (hash(b.cx, b.cz, 9) - 0.5) * 14; b.col3 = col.map(v => clamp(Math.round(v + j), 12, 250));
+    const j = (hash(b.cx, b.cz, 9) - 0.5) * 14; b.col3 = punch(col, j);
     b.style = style;
     // axe du faîtage : parallèle à la rue pour les mitoyens, sinon le grand côté
     let best = null;
@@ -213,10 +215,10 @@ export function inset(r, d) {                 // rentre un anneau d'aire positiv
 }
 
 export function buildBuildings(list, dem, lod, shops) {
-  const wall = new Geo(), roof = new Geo(), rail = new Geo(), edges = [], fac = [];
+  const wall = new Geo(), roof = new Geo(), rail = new Geo(), edges = [], fac = [], blds = [];
   const W = [0, 0, 0, 0];
   for (const b of list) {
-    const r = b.ring, n = r.length; if (lod && b.A < 25) continue;
+    const r = b.ring, n = r.length; if (lod && b.A < 25) continue; if (blds.length) blds[blds.length - 1] = wall.v; const bi = blds.length / 2; blds.push(wall.v, wall.v);
     let y0 = 1e9, ym = -1e9; for (const q of r) { const h = dem.h(q[0], q[1]); y0 = Math.min(y0, h); ym = Math.max(ym, h); }
     b.y = y0; const base = b.minH > 0 ? y0 + b.minH : y0 - 1.2, eave = y0 + b.eave, sd = Math.floor(b.seed * 255), s = b.seed;
     const { ux, uz, a0, a1, c0, c1 } = b.ax, vc = (c0 + c1) / 2, hw = Math.max(0.5, (c1 - c0) / 2), uc = (a0 + a1) / 2, hl = Math.max(0.5, (a1 - a0) / 2);
@@ -254,7 +256,7 @@ export function buildBuildings(list, dem, lod, shops) {
         if (!lod && !hole) {
           if (b.minH <= 0.5) edges.push(a[0], a[1], q[0], q[1]);
           if (!blank && L > 2.2) details(b, a, q, L, nx, nz, dx / L, dz / L, y0, eave, sh);
-          if (!party?.[i] && L > 0.9 && b.minH <= 0.5 && b.H > 2.4) fac.push(a[0], a[1], q[0], q[1], y0, Math.max(...tops.map(t => t[1])) - y0, v0, v1, wall.v, r0, rail.v, 0);
+          if (!party?.[i] && L > 0.9 && b.minH <= 0.5 && b.H > 2.4) fac.push(a[0], a[1], q[0], q[1], y0, Math.max(...tops.map(t => t[1])) - y0, v0, v1, wall.v, r0, rail.v, bi);
         }
         if (flat && L > 0.5) { // acrotère : face intérieure
           const w2 = [L, 1, 1, S.TRIM + 64], k = 0.25;
@@ -266,7 +268,7 @@ export function buildBuildings(list, dem, lod, shops) {
     };
     ring(r, b.party, false); for (const h of b.holes) ring(h, null, true);
     // toits
-    const rw = [b.rk, 0, 0, 0], rc = b.rcol;
+    const rw = [b.rk, b.cx, b.cz, 1], rc = b.rcol;
     const face = (pts, hf, nrm, uvf, holes) => {
       if (pts.length < 3) return; const fl = [], hi = []; for (const q of pts) fl.push(q[0], q[1]);
       if (holes) for (const h of holes) { hi.push(fl.length / 2); for (const q of h) fl.push(q[0], q[1]); }
@@ -374,7 +376,7 @@ export function buildBuildings(list, dem, lod, shops) {
       const tx = (q[0] - a[0]) / L, tz = (q[1] - a[1]) / L, nx = tz, nz = -tx, n = Math.max(1, Math.round(L / 3.1));
       for (let k = 0; k < n; k++) {
         const u = L * (k + 0.5) / n, x = a[0] + tx * u - nx * 0.25, z = a[1] + tz * u - nz * 0.25, w = 0.65, y = eave + 0.35, h = 1.75, c = [205, 202, 194], wv = [w * 2, h, 1, S.TRIM + 96];
-        const p = (s, d) => [x + tx * s - nx * d, z + tz * s - nz * d], A = p(-w, 0), B = p(w, 0), A2 = p(-w, 1.3), B2 = p(w, 1.3), g = wall, rz = [RK.ZINC, 0, 0, 0];
+        const p = (s, d) => [x + tx * s - nx * d, z + tz * s - nz * d], A = p(-w, 0), B = p(w, 0), A2 = p(-w, 1.3), B2 = p(w, 1.3), g = wall, rz = [RK.ZINC, b.cx, b.cz, 1];
         g.quad(g.vert(B[0], y, B[1], nx, 0, nz, 0, 0, wv, c, sd), g.vert(A[0], y, A[1], nx, 0, nz, 2 * w, 0, wv, c, sd), g.vert(A[0], y + h, A[1], nx, 0, nz, 2 * w, h, wv, c, sd), g.vert(B[0], y + h, B[1], nx, 0, nz, 0, h, wv, c, sd));
         const R = roof, side = (P0, P1, sx) => R.quad(R.vert(P1[0], y, P1[1], tx * sx, 0, tz * sx, 0, 0, rz, b.rcol, sd), R.vert(P0[0], y, P0[1], tx * sx, 0, tz * sx, 1.3, 0, rz, b.rcol, sd), R.vert(P0[0], y + h, P0[1], tx * sx, 0, tz * sx, 1.3, h, rz, b.rcol, sd), R.vert(P1[0], y + h, P1[1], tx * sx, 0, tz * sx, 0, h, rz, b.rcol, sd));
         side(A2, A, -1); side(B, B2, 1);
@@ -382,6 +384,6 @@ export function buildBuildings(list, dem, lod, shops) {
       }
     }
   }
-  return { wall, roof, rail, edges, fac };
+  if (blds.length) blds[blds.length - 1] = wall.v; return { wall, roof, rail, edges, blds, fac };
 }
 export function inside(r, x, z) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; }

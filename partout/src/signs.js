@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.js';
 import { hash } from './geo.js';
 import { plain } from './materials.js';
+import { rgb } from './buildings.js';
 
 const FONTS = ['600 34px "Helvetica Neue",Arial,sans-serif', '700 34px Georgia,serif', '800 32px "Arial Narrow",Arial,sans-serif', '500 36px Futura,"Century Gothic",Verdana,sans-serif', 'italic 700 35px Georgia,serif'];
 const THEME = [[/pharm/, ['#0c7a3f', '#ffffff']], [/bank|insurance/, ['#17407d', '#ffffff']], [/bak|patis/, ['#5b3218', '#f6dfb0']], [/hotel/, ['#1d1d22', '#e6c67a']], [/florist/, ['#2f5d36', '#f7f0df']], [/super|grocer|market/, ['#b3261c', '#ffffff']], [/tobacco/, ['#a81f22', '#ffffff']], [/hair|beauty|nail|barber|salon/, ['#f2efe9', '#26262a']], [/butcher/, ['#7d1a1c', '#ffffff']], [/book/, ['#22384c', '#f2ead8']]];
@@ -17,7 +18,7 @@ export function signAtlas(G, d, U) {
     g.fillStyle = bg; g.fillRect(X, Y, w, h); if (pl) { g.strokeStyle = bd; g.lineWidth = 5; g.strokeRect(X + 2.5, Y + 2.5, w - 5, h - 5); }
     g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = pl ? '700 30px "Arial Narrow",Arial,sans-serif' : FONTS[Math.floor(sd * 7919 % 1 * FONTS.length)]; const t = !pl && sd > .45 ? s.t.toUpperCase() : s.t, tw = g.measureText(t).width, k = Math.min(1.15, (w - 18) / tw); g.save(); g.translate(X + w / 2, Y + h / 2 + 1); g.scale(k, Math.min(1.1, Math.max(k, .72))); g.fillText(t, 0, 0); g.restore();
     const quad = sg => { const nx = s.nx * sg, nz = s.nz * sg, rx = nz, rz = -nx, b = P.length / 3, cx = s.x - d.ox + nx * .03, cz = s.z - d.oz + nz * .03; for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { P.push(cx + rx * s.w / 2 * a, s.y + s.h / 2 * c, cz + rz * s.w / 2 * a); N.push(nx, 0, nz); T.push((X + (a + 1) / 2 * w) / W, 1 - (Y + (1 - c) / 2 * h) / H); } I.push(b, b + 1, b + 2, b, b + 2, b + 3); };
-    items.push({ x: s.x, z: s.z, k: s.k, v: P.length / 3, n: 4 }); quad(1); if (pl) { quad(-1); poles.push(s); }
+    items.push({ x: s.x, y: s.y, z: s.z, w: s.w, h: s.h, k: s.k, c: rgb(bg) }); quad(1); if (pl) { quad(-1); poles.push(s); }
   }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const m = plain({ map: tex, roughness: .55, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .0 }, 'sign'), ge = new THREE.BufferGeometry();
   const ob = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { ob(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=diffuseColor.rgb*uNight*.9;'); };

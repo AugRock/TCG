@@ -111,7 +111,7 @@ async function cityChunk({ x, y, lod }) {
 
   const g = buildGround(t.net, base, dem, B, t.cc, t.J.filter(j => near(j, 30)), list);
   out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks;
-  out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
+  out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.blds = new Uint32Array(bg.blds); tr.push(out.blds.buffer); out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
 
   // carte d'occupation du morceau (1,6 m/px) : sert à placer arbres et voitures, et à connaître la surface sous les roues
   const R = 512, oc = canvas(R, R), o = oc.getContext('2d', { willReadFrequently: true }); o.setTransform(R / s, 0, 0, R / s, -ox * R / s, -oz * R / s);
@@ -167,7 +167,7 @@ async function cityChunk({ x, y, lod }) {
 
   // enseignes et plaques de rue
   const signs = [];
-  for (const b of list) { const m = shops.get(b); if (m) for (const [ei, l] of m) { const a = b.ring[ei], q = b.ring[(ei + 1) % b.ring.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]), nx = (q[1] - a[1]) / L, nz = -(q[0] - a[0]) / L, fh = b.eave / b.fl; l.sort((p, r) => p.u - r.u); l.forEach((o, i) => { const t2 = (i + .5) / l.length, w = Math.min(L / l.length * .86, 5.4), h = clamp(fh * .15, .42, .62); signs.push({ x: a[0] + (q[0] - a[0]) * t2 + nx * .14, y: b.y + Math.min(fh, 4.6) * .86, z: a[1] + (q[1] - a[1]) * t2 + nz * .14, nx, nz, w, h, t: o.name, c: o.cat, k: 0 }); }); } }
+  for (const b of list) { const m = shops.get(b); if (m) for (const [ei, l] of m) { const a = b.ring[ei], q = b.ring[(ei + 1) % b.ring.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]), nx = (q[1] - a[1]) / L, nz = -(q[0] - a[0]) / L, fh = b.eave / b.fl; l.sort((p, r) => p.u - r.u); l.forEach((o, i) => { const t2 = (i + .5) / l.length, w = Math.min(L / l.length * .86, 5.4), h = clamp(fh * .15, .42, .62); signs.push({ x: a[0] + (q[0] - a[0]) * t2 + nx * .16, y: b.y + Math.min(fh, 4.6) * .86, z: a[1] + (q[1] - a[1]) * t2 + nz * .16, nx, nz, w, h, t: o.name, c: o.cat, k: 0 }); }); } }
   const seen = new Set();
   for (const j of t.J) if (inB(j[0], j[1])) for (const q of g.dr) {
     if (!q.r.name) continue; const e = [q.pts[0], q.pts[q.pts.length - 1]]; const i = Math.hypot(e[0][0] - j[0], e[0][1] - j[1]) < 1.5 ? 0 : Math.hypot(e[1][0] - j[0], e[1][1] - j[1]) < 1.5 ? 1 : -1; if (i < 0) continue; const k = q.r.name + Math.round(j[0] / 25) + ',' + Math.round(j[1] / 25); if (seen.has(k)) continue; seen.add(k);
