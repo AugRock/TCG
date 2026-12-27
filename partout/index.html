@@ -28,6 +28,7 @@
     <fieldset><legend>Moment</legend><div id="times"></div></fieldset>
     <fieldset><legend>Météo</legend><div id="skies"></div></fieldset>
   </div>
+  <p id="ver"></p>
 </section>
 
 <section id="hud" hidden>
@@ -48,6 +49,30 @@
 
 <div id="load"><span></span></div>
 <details id="credit"><summary>© Sources</summary><span></span></details>
-<script type="module" src="src/main.js"></script>
+<button id="maj" hidden>Nouvelle version : recharger</button>
+<script type="module">
+// Le navigateur garde les fichiers en mémoire plusieurs minutes : on redemande chacun d'eux au serveur (réponse vide s'il n'a pas changé)
+// avant de lancer le jeu. Tout le monde joue ainsi à la dernière version, sans vider le cache à la main.
+const page = location.href.split('#')[0], neuf = u => fetch(u, { cache: 'no-cache' }), date = r => Date.parse(r.headers.get('last-modified')) || 0;
+const vus = new Set(); let version = 0;
+const lire = async u => {
+  if (vus.has(u)) return; vus.add(u); const r = await neuf(u), t = await r.text(); if (!r.ok) return; version = Math.max(version, date(r));
+  if (u.endsWith('.css')) { const st = document.createElement('style'); st.textContent = t; document.querySelector('link[href="style.css"]')?.replaceWith(st); }
+  else await Promise.all([...t.matchAll(/(?:from |new URL\()'(\.[^']+\.js)'/g)].map(m => lire(new URL(m[1], u).href)));
+};
+const verifier = async () => { // la page elle-même est-elle périmée ?
+  const r = await neuf(page), d = date(r); await r.text(); version = Math.max(version, d);
+  if (!d || d <= Date.parse(document.lastModified) + 1500 || sessionStorage.getItem('maj') === String(d)) return false; sessionStorage.setItem('maj', d); return true;
+};
+let vieux = false;
+await Promise.race([Promise.all([lire(new URL('src/main.js', page).href), lire(new URL('style.css', page).href), verifier().then(v => { vieux = v; })]).catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
+if (vieux) location.reload(); else {
+  if (version) document.getElementById('ver').textContent = 'Version du ' + new Date(version).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  await import('./src/main.js');
+  // onglet resté ouvert : on propose la mise à jour au retour sur la page
+  let vu = Date.now(); const maj = document.getElementById('maj'); maj.onclick = () => location.reload();
+  document.addEventListener('visibilitychange', async () => { if (document.hidden || Date.now() - vu < 60000) return; vu = Date.now(); try { const r = await fetch(page, { method: 'HEAD', cache: 'no-cache' }); if (version && date(r) > version + 1500) maj.hidden = false; } catch { } });
+}
+</script>
 </body>
 </html>

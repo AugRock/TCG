@@ -12,6 +12,9 @@ cd partout && python3 -m http.server 8000
 Puis ouvrir http://localhost:8000. Ouvrir `index.html` directement par double-clic ne marche pas (modules et workers).
 Il faut un navigateur récent avec WebGL 2.
 
+Au démarrage, `index.html` redemande chaque fichier au serveur : une version publiée est jouée tout de suite, même si le navigateur avait gardé l'ancienne.
+La date de la version est écrite en bas du menu.
+
 Commandes : flèches ou ZQSD/WASD, espace pour le frein à main ; boutons à l'écran sur téléphone.
 
 ## D'où vient le décor
