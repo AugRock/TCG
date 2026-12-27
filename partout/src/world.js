@@ -9,6 +9,7 @@ import { signAtlas } from './signs.js';
 
 const CARCOL = ['#c9cbcc', '#8b8f93', '#1d1f22', '#f1f1ee', '#3b4650', '#7a1f1f', '#27446b', '#5b5f58', '#b7a88c', '#e7e7e3', '#2a2c2f', '#596b78'];
 
+const PETIT = /^(table|parasol|bac|bench|bin|bollard|hydrant|bikes|cabinet|postbox|recycling|shelter)/;
 export class World {
   constructor(frame, scene, M, q, release, imagery) {
     this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, demZoom(frame)); this.cells = new Map(); this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
@@ -104,7 +105,7 @@ export class World {
   }
   inst(G, g, mat, a, st, d, cast, tint) { const n = a.length / st, h = new THREE.InstancedMesh(g, mat, n), m = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), c = new THREE.Color(); for (let i = 0; i < n; i++) { q.setFromAxisAngle(Y, a[i * st + 3]); h.setMatrixAt(i, m.compose(v.set(a[i * st] - d.ox, a[i * st + 1], a[i * st + 2] - d.oz), q, s)); if (tint) h.setColorAt(i, c.set(tint(a[i * st + 4]))); } h.castShadow = cast; h.receiveShadow = true; G.add(h); return h; }
   props(G, d) {
-    this.pg ??= propGeos(d.cc); for (const k in d.props) if (this.pg[k]) { this.inst(G, this.pg[k], this.propMat, d.props[k], 4, d, true); if (k === 'lamp') this.inst(G, this.pg.lampHead, this.headMat, d.props[k], 4, d, false); }
+    this.pg ??= propGeos(d.cc); G.userData.petit = {}; for (const k in d.props) if (this.pg[k]) { if (PETIT.test(k)) { G.userData.petit[k] = d.props[k]; continue; } this.inst(G, this.pg[k], this.propMat, d.props[k], 4, d, true); if (k === 'lamp') this.inst(G, this.pg.lampHead, this.headMat, d.props[k], 4, d, false); }
     const P = []; for (let i = 0; i < d.cars.length; i += 5) { const h = d.cars[i + 4], k = h < .5 ? 0 : h < .74 ? 1 : h < .93 ? 2 : 3, a = d.cars[i + 3], c = Math.cos(a), s = Math.sin(a), [x, y, z] = [d.cars[i], d.cars[i + 1], d.cars[i + 2]]; P.push({ x, z, k, m: [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y, z, 1], c: new THREE.Color(k === 3 ? '#ecebe6' : CARCOL[Math.floor((h * 97) % 1 * CARCOL.length)]) }); } G.userData.park = P; this.carsDirty = true;
   }
   // Dégage les voitures garées autour d'un point (départ, remise sur la route), même dans les morceaux de ville déjà construits
@@ -121,7 +122,15 @@ export class World {
     if (!this.carsDirty && this.dp && Math.hypot(px - this.dp[0], pz - this.dp[1]) < 5) return; this.carsDirty = false; this.dp = [px, pz];
     const far = Math.min(620, this.q.near + 160), L = []; for (const c of this.cells.values()) if (c.group && c.lod === 0) for (const p of c.group.userData.park || []) { const d = Math.hypot(p.x - px, p.z - pz); if (d < far) L.push([d, p]); } L.sort((a, b) => a[0] - b[0]);
     const n = MAX.map(() => [0, 0, 0, 0]); for (const [d, p] of L) { let l = d < 40 ? 0 : d < 105 ? 1 : 2; while (l < 3 && n[l][p.k] >= MAX[l][p.k]) l++; if (l > 2) continue; const h = this.pool[l][p.k], i = n[l][p.k]++; h.instanceMatrix.array.set(p.m, i * 16); h.instanceColor.array.set([p.c.r, p.c.g, p.c.b], i * 3); }
-    this.pool.forEach((L, l) => L.forEach((h, k) => { h.count = n[l][k]; for (const a of [h.instanceMatrix, h.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, h.count * a.itemSize); a.needsUpdate = true; } }));
+    this.petits(px, pz); this.pool.forEach((L, l) => L.forEach((h, k) => { h.count = n[l][k]; for (const a of [h.instanceMatrix, h.instanceColor]) { a.clearUpdateRanges(); a.addUpdateRange(0, h.count * a.itemSize); a.needsUpdate = true; } }));
+  }
+  // petit mobilier (tables, bancs, poubelles…) : dessiné seulement autour de la voiture
+  petits(px, pz) {
+    const o = {}; for (const c of this.cells.values()) if (c.group && c.lod === 0) { const P = c.group.userData.petit; for (const k in P) { const a = P[k], R = /parasol|shelter/.test(k) ? 230 : 135, l = o[k] ??= []; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - px) < R && Math.abs(a[i + 2] - pz) < R && l.length < 2400) l.push(a[i], a[i + 1], a[i + 2], a[i + 3]); } }
+    this.pp ??= {}; for (const k of new Set([...Object.keys(this.pp), ...Object.keys(o)])) {
+      const l = o[k] || [], n = l.length / 4; let h = this.pp[k]; if (n && (!h || h.instanceMatrix.count < n)) { if (h) { this.root.remove(h); h.dispose(); } h = this.pp[k] = new THREE.InstancedMesh(this.pg[k], this.propMat, Math.max(16, Math.ceil(n * 1.4))); h.frustumCulled = false; h.castShadow = h.receiveShadow = true; this.root.add(h); }
+      if (!h) continue; const M = h.instanceMatrix.array; for (let i = 0; i < n; i++) { const c = Math.cos(l[i * 4 + 3]), s = Math.sin(l[i * 4 + 3]); M.set([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, l[i * 4], l[i * 4 + 1], l[i * 4 + 2], 1], i * 16); } h.count = n; h.visible = n > 0; h.instanceMatrix.needsUpdate = true;
+    }
   }
   freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.userData.ownMat) o.material.dispose(); if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry)) { if (!o.isInstancedMesh) o.geometry.dispose(); else o.geometry.deleteAttribute?.('aSeed'); } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
   free(c) { c.dead = true; this.carsDirty = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); }

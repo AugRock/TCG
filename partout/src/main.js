@@ -15,8 +15,8 @@ import { Street } from './street.js';
 const $ = i => document.getElementById(i), Pq = new URLSearchParams(location.search), touch = matchMedia('(hover:none) and (pointer:coarse)').matches;
 const QUAL = {
   high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 34, gens: 110, photo: 8, photoR: 125, pages: 12 },
-  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 24, gens: 80, photo: 6, photoR: 95, pages: 9 },
-  low: { workers: 2, near: 230, far: 850, map: 512, shadow: 2048, shadowR: 75, msaa: 4, bloom: 0, dpr: 2, tex: 256, cars: 14, gens: 54, photo: 3, photoR: 70, pages: 8 },
+  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 24, gens: 96, photo: 6, photoR: 95, pages: 9 },
+  low: { workers: 2, near: 230, far: 850, map: 512, shadow: 2048, shadowR: 75, msaa: 4, bloom: 0, dpr: 2, tex: 256, cars: 14, gens: 72, photo: 3, photoR: 70, pages: 8 },
 };
 const cores = navigator.hardwareConcurrency || 4, qn = Pq.get('q') || (touch ? 'low' : cores >= 8 ? 'high' : 'med'), Q = { ...QUAL[qn] || QUAL.med }; Q.workers = Math.min(Q.workers, Math.max(1, cores - 1)); for (const k in Q) if (Pq.has(k)) Q[k] = +Pq.get(k);
 

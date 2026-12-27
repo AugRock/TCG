@@ -60,7 +60,7 @@ export class People {
   }
   update(dt, car) {
     if (!this.im) return; const px = car.x, pz = car.z; if (!this.lu || performance.now() - this.lu > 1500) { this.lu = performance.now(); this.lire(px, pz); }
-    const cx = this.cx = Math.cos(car.yaw), cz = this.cz = -Math.sin(car.yaw), nuit = 1 - U.uNight.value * .65, but = Math.min(this.max * .72 | 0, this.dens * nuit * (U.uWet.value > .4 ? .6 : 1)); if (this.C?.length) { const tot = this.C.reduce((s, k) => s + k.L * k.w, 0); for (let i = 0; i < 6 && this.l.length < but; i++) this.naitre(px, pz, tot); if (this.l.length > but * .8) this.plein = true; }
+    const cx = this.cx = Math.cos(car.yaw), cz = this.cz = -Math.sin(car.yaw), nuit = 1 - U.uNight.value * .65, but = Math.min(this.max * .6 | 0, this.dens * nuit * (U.uWet.value > .4 ? .6 : 1)); if (this.C?.length) { const tot = this.C.reduce((s, k) => s + k.L * k.w, 0); for (let i = 0; i < 6 && this.l.length < but; i++) this.naitre(px, pz, tot); if (this.l.length > but * .8) this.plein = true; }
     this.l = this.l.filter(o => Math.hypot(o.x - px, o.z - pz) < ((o.x - px) * cx + (o.z - pz) * cz < 0 ? 58 : 108) && !(this.l.length > but * 1.4 && Math.random() < .01));
     const v = car.vx, H = this.im, A = this.a.array, M = H.instanceMatrix.array; let n = 0; this.t = (this.t || 0) + 1;
     const gene = (x, z) => { const dx = x - px, dz = z - pz, f = (dx * cx + dz * cz) * (v < -.3 ? -1 : 1), s = -dx * cz + dz * cx; return f > -2.6 && f < 3.4 + Math.abs(v) * .95 && Math.abs(s) < 1.75 && (Math.abs(v) > .8 || Math.abs(f) < 2.6) ? [f, s] : null; };
