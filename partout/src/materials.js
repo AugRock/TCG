@@ -25,7 +25,7 @@ export function patch(mat, o = {}) {
 }
 export const plain = (p, key = 'plain') => patch(new THREE.MeshStandardMaterial(p), { key: key + (p.vertexColors ? 'v' : '') + (p.map ? 'm' : '') + (p.transparent ? 't' : '') });
 // carrosserie teintée par instance ; vitres, pneus et feux gardent leur couleur
-export const carMaterial = () => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3, metalness: .25 }), { key: 'car', v: { color_vertex: '#if defined(USE_INSTANCING_COLOR)&&defined(USE_COLOR)\nif(color.r<.86)vColor.rgb=color;\n#endif' } });
+export const carMaterial = () => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .42, metalness: .1, flatShading: true }), { key: 'car', v: { color_vertex: '#if defined(USE_INSTANCING_COLOR)&&defined(USE_COLOR)\nif(color.r<.86)vColor.rgb=color;\n#endif' } });
 // uniformes propres à chaque morceau de ville (masque du sol)
 // (three.js ne renvoie pas ces valeurs entre deux objets de même matériau : chaque morceau a donc sa copie, le programme GPU reste partagé)
 export const chunkMat = (m, uniforms) => patch(m.clone(), { ...m.opt, uniforms: { ...m.opt.uniforms, ...uniforms } });
@@ -56,7 +56,7 @@ export function makeMaterials(q) {
     f: {
       map_fragment: `int k=int(vK+.5);vec3 an=abs(normalize(cross(dFdx(vW),dFdy(vW))));vec2 p=an.y>.6?vW.xz:(an.x>an.z?vW.zy:vW.xy);float cam=length(vViewPosition),nf=1.-smoothstep(60.,240.,cam);
         vec3 c=SOL[k];gR=k==0?.82:.95;float fa=facet(p,k==5?3.2:k==0||k==12?7.:4.)-.5;c*=1.+fa*nf*(k==5?.26:k==0?.09:k==7||k==11?0.:.07);if(k==5)c=mix(c,c*vec3(1.25,.98,.62),uSeason*.45);
-        if((k==1||k==2||k==3||k==10)&&an.y>.6){float s=k==3?.55:k==1?1.1:k==2?1.6:1.9;vec2 g=p/s;g.x+=mod(floor(g.y),2.)*.5;vec2 e=abs(fract(g)-.5),w=fwidth(g);float ln=max(smoothstep(.5-.022/s-w.x*1.2,.5-.012/s,e.x),smoothstep(.5-.022/s-w.y*1.2,.5-.012/s,e.y))*(1.-smoothstep(14.,46.,cam));c*=1.-ln*.16;c*=1.+(h21(floor(g))-.5)*.10*(1.-smoothstep(20.,70.,cam));}
+        if((k==1||k==2||k==3||k==10)&&an.y>.6){float s=k==3?.45:k==1?.8:k==2?.9:1.2;vec2 g=p/s;g.x+=mod(floor(g.y),2.)*.5;vec2 e=abs(fract(g)-.5),w=fwidth(g);float ln=max(smoothstep(.5-.022/s-w.x*1.2,.5-.012/s,e.x),smoothstep(.5-.022/s-w.y*1.2,.5-.012/s,e.y))*(1.-smoothstep(14.,46.,cam));c*=1.-ln*.16;c*=1.+(h21(floor(g))-.5)*.10*(1.-smoothstep(20.,70.,cam));}
         vec2 mu=(vW.xz-uBox.xy)*uBox.z;vec4 mk=texture2D(uMask,mu);float ao=1.-mk.b*.6;c*=mix(1.,ao,.5);
         c*=mix(1.,.62,uWet);gR=mix(gR,k==0?.16:.4,uWet);float mac=texture2D(uNoise,p*.011).g,sL=max(uSnow,smoothstep(uSnowL-160.,uSnowL+160.,vW.y+mac*120.-60.)*(k==0?.35:.95)),sn=sL*step(.5,facet(p,2.6)*.5+sL*.62+(k==0||k==7?-.34:0.))*step(.6,an.y);c=mix(c,vec3(.80,.85,.91),sn);
         diffuseColor.rgb=c;`,

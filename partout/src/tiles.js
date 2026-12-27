@@ -224,3 +224,19 @@ export function countryOf(addr, places) {
   const P = places?.place; if (P) for (let i = 0; i < Math.min(P.length, 40); i++) tally(J(P.feature(i).properties.addresses)?.[0]?.country);
   return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
 }
+
+// Monuments : beaucoup n'ont ni nature ni hauteur dans les données de bâtiments, mais leur nom figure parmi les lieux
+const LM = [
+  ['theatre', /opera_and_ballet|theatre_venue/, /th[eéè][aâ]t|teatr|oper|opér|playhouse/i, 380],
+  ['church', /place_of_worship/, /[eé]glise|church|cath[eé]d|basili|chapel|notre.dame|^saint|^st\.? |^sainte|abb[ea]y|iglesia|chiesa|kirche|\bdom\b|igreja|kerk/i, 140],
+  ['museum', /museum/, /mus[eé]|muz/i, 500], ['townhall', /city_hall|town_hall|government_office/, /h[oô]tel de ville|mairie|city hall|town hall|rathaus|ayuntamiento|municipio/i, 260],
+  ['courthouse', /courthouse/, /./, 400], ['train_station', /train_station/, /gare|station|bahnhof|estaci|stazione/i, 700],
+];
+export function landmarks(src, layers, z, x, y, list) {
+  const L = layers.place; if (!L) return; const inside = (r, X, Z) => { let k = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > Z !== r[j][1] > Z && X < (r[j][0] - r[i][0]) * (Z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
+  for (let i = 0; i < L.length; i++) {
+    const f = L.feature(i), p = f.properties; if (p.confidence < .72) continue; const cat = (J(p.taxonomy)?.primary || '') + ' ' + (p.basic_category || ''), n = p['@name'] || '', t = LM.find(l => l[1].test(cat) && l[2].test(n)); if (!t) continue;
+    const [X, Z] = src.geom(f, z, x, y)[0][0]; let b = null, bd = t[0] === 'church' ? .5 : 14; for (const q of list) { if (q.cls || q.part || q.A < t[3] || X < q.bb[0] - 14 || X > q.bb[2] + 14 || Z < q.bb[1] - 14 || Z > q.bb[3] + 14) continue; let d = 14; if (inside(q.ring, X, Z)) d = 0; else for (let k = 0; k < q.ring.length; k++) { const a = q.ring[k], c = q.ring[(k + 1) % q.ring.length], ex = c[0] - a[0], ez = c[1] - a[1], u = Math.max(0, Math.min(1, ((X - a[0]) * ex + (Z - a[1]) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(a[0] + ex * u - X, a[1] + ez * u - Z)); } if (d < bd) { bd = d; b = q; } }
+    if (b) { b.cls = t[0]; b.name ||= n; b.mon = 1; }
+  }
+}

@@ -93,3 +93,24 @@ export function measure(px, w, h, ppm, o = {}) {
     r.ground = S.map(s => { const a = p.a + (p.b - p.a) * s.i0 / n, b = p.a + (p.b - p.a) * s.i1 / n; let dk = 0, k = 0; for (let i = s.i0; i < s.i1; i++) if (B[i].l) { k++; if (dist(B[i].l, p.c) > 30) dk++; } return { a, b, c: toRGB(s.c), dw: dist(s.c, p.c), open: k ? dk / k : 0 }; });
   }
 }
+
+// Colonnade (théâtre, temple, bourse…) : fûts clairs et continus, régulièrement espacés, devant un fond sombre
+export function columns(px, w, h, ppm) {
+  if (w / ppm < 8 || h / ppm < 7) return null; const m = v => Math.round(v * ppm), y0 = m(3), y1 = Math.min(h - m(1), m(11)), ny = y1 - y0, L = new Float32Array(w * h).fill(-1); if (ny < m(3)) return null;
+  for (let i = 0; i < w * h; i++) if (px[i * 4 + 3] > 127) L[i] = px[i * 4] * .3 + px[i * 4 + 1] * .59 + px[i * 4 + 2] * .11;
+  const S = []; for (let i = 0; i < w * h; i += 7) if (L[i] >= 0) S.push(L[i]); S.sort((a, b) => a - b); const gn = clamp(205 / Math.max(1, S[S.length * .92 | 0] || 1), .9, 2.4); for (let i = 0; i < w * h; i++) if (L[i] >= 0) L[i] *= gn; // photo sombre ou claire : même échelle
+  const up = new Float32Array(w), dn = new Float32Array(w); for (let x = 2; x < w - 2; x++) { let a = 0, b = 0; for (let y = y0; y < y1; y++) { let e = 0, f = 0; for (let k = -1; k <= 1; k++) { const p = L[y * w + Math.min(w - 1, x + k + 1)], q = L[y * w + Math.max(0, x + k - 1)]; if (p < 0 || q < 0) continue; e = Math.max(e, p - q); f = Math.max(f, q - p); } if (e > 15) a++; if (f > 15) b++; } up[x] = a / ny; dn[x] = b / ny; }
+  const pk = s => { const o = []; for (let x = 2; x < w - 2; x++) if (s[x] > .5 && s[x] >= s[x - 1] && s[x] > s[x + 1]) o.push(x); return o; }, U = pk(up), V = pk(dn), mean = (a, b, y) => { let s = 0, n = 0; for (let x = Math.max(0, a); x < Math.min(w, b); x++) { const v = L[y * w + x]; if (v >= 0) { s += v; n++; } } return n ? s / n : -1; }, C = [];
+  for (const a of U) for (const b of V) { const l = (b - a) / ppm; if (l < .55 || l > 2) continue; let c = 0, d = 0, n = 0; for (let y = y0; y < y1; y += 2) { const i = mean(a + 1, b, y), p = mean(a - m(.7), a - 1, y), q = mean(b + 2, b + m(.7), y); if (i < 0 || p < 0 || q < 0) continue; c += i; d += (p + q) / 2; n++; } if (n < ny * .3) continue; c /= n; d /= n; if (c > 95 && d < c * .74) C.push({ a, b, c: (a + b) / 2, l, v: up[a] + dn[b] + 1 - d / c }); }
+  C.sort((a, b) => b.v - a.v); const K = []; for (const c of C) if (!K.some(k => Math.abs(k.c - c.c) < m(1.5))) K.push(c); K.sort((a, b) => a.c - b.c); if (K.length < 4) return null;
+  // pas à peu près régulier (les fûts sont en avant du mur : leur écart apparent change d'une photo à l'autre)
+  const gaps = K.slice(1).map((k, i) => k.c - K[i].c), g = med(gaps), wd = med(K.map(k => k.l)); let run = [K[0]], best = run; for (let i = 1; i < K.length; i++) { const q = (K[i].c - run[run.length - 1].c) / g; if (q > .6 && q < 2.3 && K[i].l < wd * 1.9 && K[i].l > wd * .5) run.push(K[i]); else run = [K[i]]; if (run.length > best.length) best = run; }
+  if (best.length < 4 || g < m(1.6) || g > m(6) || best[best.length - 1].c - best[0].c < w * .35) return null;
+  let lo = 0, hi = 0, s = -1, bl = 0; for (let y = 0; y <= h; y++) { let n = 0; if (y < h) for (const k of best) { const i = mean(k.a + 1, k.b, y); if (i > 0 && mean(k.a - m(.6), k.a - 1, y) < i * .85 && mean(k.b + 2, k.b + m(.6), y) < i * .85) n++; } if (n > best.length * .45) { if (s < 0) s = y; bl = 0; } else if (s >= 0 && (++bl > m(.5) || y === h)) { if (y - bl - s > hi - lo) { lo = s; hi = y - bl; } s = -1; bl = 0; } } if (hi - lo < m(4)) return null;
+  // entre deux fûts, le fond reste sombre sur toute la hauteur (sinon ce sont des trumeaux entre des fenêtres)
+  let dk = 0, tt = 0; for (let i = 1; i < best.length; i++) { if (best[i].c - best[i - 1].c > g * 1.5) continue; for (let y = lo; y < hi; y += 2) { const l = (mean(best[i - 1].a + 1, best[i - 1].b, y) + mean(best[i].a + 1, best[i].b, y)) / 2, q = mean(best[i - 1].b + 2, best[i].a - 1, y); if (l < 0 || q < 0) continue; tt++; if (q < l * .72) dk++; } } const big = hi - lo > m(7) && best.length > 4; if (dk < tt * (big ? .8 : .95) || hi - lo < h * .42) return null;
+  const c = [0, 0, 0]; let n = 0; for (const k of best) for (let y = lo; y < hi; y += 2) for (let x = k.a + 2; x < k.b - 1; x += 2) { const i = (y * w + x) * 4; if (px[i + 3] < 128) continue; c[0] += px[i]; c[1] += px[i + 1]; c[2] += px[i + 2]; n++; }
+  // la colonnade occupe tout le mur, à pas égal
+  const Lm = w / ppm, N = Math.max(4, Math.round((Lm - wd * 2) / (g / ppm)) + 1), xs = Array.from({ length: N }, (_, i) => wd + (Lm - wd * 2) * i / (N - 1));
+  return { xs, w: K.map(k => k.l).sort((a, b) => a - b)[K.length * .75 | 0], y0: lo / ppm, y1: hi / ppm, col: c.map(v => v / Math.max(1, n)) };
+}

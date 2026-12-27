@@ -64,7 +64,7 @@ export class Street {
     for (const c of w.cells.values()) { // murs à préparer, du plus proche au plus loin
       if (c.lod !== 0 || !c.fac || c.dead || c.d > R) continue; const n = c.fac.length / 12; if (!c.fst || c.fst.g !== c.fac) c.fst = { g: c.fac, s: new Uint8Array(n) };
       const L = []; for (let k = 0; k < n; k++) if (!c.fst.s[k]) { const i = k * 12, d = segDist(px, pz, c.fac[i], c.fac[i + 1], c.fac[i + 2], c.fac[i + 3])[0]; if (d < R) L.push([d, k]); } L.sort((a, b) => a[0] - b[0]);
-      for (const [d, k] of L) { if (bud-- <= 0) break; c.fst.s[k] = 1; const W = this.wall(c, k * 12); if (W.st === 5 || W.st === 7 || W.st === 10 || W.st === 13 || W.L < .9) continue; const key = c.x + '/' + c.y + '/' + k, shops = this.shops(c, W), me = this.memo.get(key); const L1 = { c, k, W, d, shops, try: this.stamp }; this.live.set(key, L1);
+      for (const [d, k] of L) { if (bud-- <= 0) break; c.fst.s[k] = 1; const W = this.wall(c, k * 12); if (W.st === 5 || W.st === 7 || W.st === 10 || W.st === 13 || W.L < .9) continue; if (this.covered(c.fac, k)) { const L1 = { c, k, F: c.fac, W }; this.attach(L1, W.col); const F = c.fac, a = c.wallMesh.geometry.attributes.position, v0 = F[k * 12 + 6], v1 = F[k * 12 + 7]; for (let v = v0 + 1; v < v1; v++) a.array.copyWithin(v * 3, v0 * 3, v0 * 3 + 3); a.addUpdateRange(v0 * 3, (v1 - v0) * 3); a.needsUpdate = true; continue; } const key = c.x + '/' + c.y + '/' + k, shops = this.shops(c, W), me = this.memo.get(key); const L1 = { c, k, F: c.fac, W, d, shops, try: this.stamp }; this.live.set(key, L1);
         if (me) { list.push({ key, W, shops, D: me }); continue; } const seg = this.on && W.L > 2.6 ? this.plan(c, k * 12) : null; if (!seg) { list.push({ key, W, shops, col: c.bcol?.get(c.fac[k * 12 + 11]) }); continue; }
         this.ask(key, L1, seg); }
     }
@@ -78,7 +78,7 @@ export class Street {
   ask(key, L, seg) { L.ask = 1; for (const g of seg) { g.q.p.used = 1; let t = this.todo.get(g.q.p); if (!t) this.todo.set(g.q.p, t = []); t.push({ key, W: L.W, shops: L.shops, n: seg.length, a: g.a, b: g.b }); } }
   get left() { return this.todo.size + this.busy; }
   recv(m) {
-    if (m.gen !== this.gen) return; if (m.done) { this.busy--; this.shots++; return; } if (m.fit) return; const L = this.live.get(m.key); if (!L) return; const { c, k, W } = L; if (c.dead || c.fst?.g !== c.fac) { this.live.delete(m.key); return; } L.ask = 0; if (m.none) return; if (m.D) this.memo.set(m.key, m.D);
+    if (m.gen !== this.gen) return; if (m.done) { this.busy--; this.shots++; return; } if (m.fit) return; const L = this.live.get(m.key); if (!L) return; const { c, k, W } = L; if (!this.alive(L)) { this.live.delete(m.key); return; } L.ask = 0; if (m.none) return; if (m.D) this.memo.set(m.key, m.D);
     if (L.P && !m.D && m.col === undefined) return; if (L.P) { this.wipe(L); L.P.walls.splice(L.P.walls.indexOf(L), 1); } // la façade mesurée remplace la façade devinée
     if (!this.put(L, m.g)) { c.fst.s[k] = 2; return; }
     if (m.col) this.paint(c, c.fac[k * 12 + 11], m.col); this.attach(L, m.col || c.bcol?.get(c.fac[k * 12 + 11]) || W.col);
@@ -91,11 +91,15 @@ export class Street {
     return false;
   }
   wipe(L) { L.P.i.array.fill(0, L.at[0], L.at[0] + L.at[1]); L.P.i.addUpdateRange(...L.at); L.P.i.needsUpdate = true; }
-  alive(L) { return !L.c.dead && L.c.fst?.g === L.c.fac; }
+  alive(L) { return !L.c.dead && L.F === L.c.fac; } // un quartier reconstruit rend ses anciennes façades caduques
   drop(L) { this.live.delete(L.c.x + '/' + L.c.y + '/' + L.k); if (!this.alive(L)) return; L.c.fst.s[L.k] = 0; for (const [a, o, s] of L.saved || []) { a.array.set(s, o); a.addUpdateRange(o, s.length); a.needsUpdate = true; } L.saved = null; }
   sweep(px, pz) { this.pos = [px, pz]; if (this.tick % 45) return; for (const P of this.pages) { P.walls = P.walls.filter(L => { if (this.alive(L)) return true; this.wipe(L); return false; }); if (!P.walls.length && P.v) { P.v = P.n = 0; P.g.setDrawRange(0, 0); P.m.visible = false; } } } // murs déchargés
   paint(c, b, col) { // la couleur mesurée vaut pour tout le bâtiment, même vu de loin
     c.bcol ??= new Map(); if (c.bcol.has(b) || !c.blds) return; c.bcol.set(b, col); const a = c.wallMesh.geometry.attributes.aC, A = a.array, v0 = c.blds[b * 2], v1 = c.blds[b * 2 + 1]; if (!(v1 > v0)) return; const o = [A[v0 * 4], A[v0 * 4 + 1], A[v0 * 4 + 2]]; for (let v = v0; v < v1; v++) if (A[v * 4] === o[0] && A[v * 4 + 1] === o[1] && A[v * 4 + 2] === o[2]) { A[v * 4] = col[0]; A[v * 4 + 1] = col[1]; A[v * 4 + 2] = col[2]; } a.addUpdateRange(v0 * 4, (v1 - v0) * 4); a.needsUpdate = true;
+  }
+  covered(F, k) { // mur entièrement caché par un autre plus grand, dans le même plan (bâtiment et partie de bâtiment superposés)
+    const i = k * 12, ax = F[i], az = F[i + 1], L = Math.hypot(F[i + 2] - ax, F[i + 3] - az), tx = (F[i + 2] - ax) / L, tz = (F[i + 3] - az) / L, y0 = F[i + 4], y1 = y0 + F[i + 5];
+    for (let j = 0; j < F.length; j += 12) { if (j === i) continue; const dx = F[j] - ax, dz = F[j + 1] - az, d = dx * tz - dz * tx; if (d > .4 || d < -.12) continue; const ex = F[j + 2] - ax, ez = F[j + 3] - az, d2 = ex * tz - ez * tx; if (d2 > .4 || d2 < -.12) continue; const a = dx * tx + dz * tz, b = ex * tx + ez * tz; if (b <= a || a > .25 || b < L - .25) continue; if (F[j + 4] > y0 + .4 || F[j + 4] + F[j + 5] < y1 - .2) continue; const same = Math.abs(F[j + 5] - F[i + 5]) < .2 && Math.abs(b - a - L) < .3 && Math.abs(d) < .02; if (!same || j < i) return true; } return false;
   }
   attach(L, col) { // le mur dessiné de loin devient uni, ses ornements laissent place à la façade détaillée
     const { c, k } = L, F = c.fac, i = k * 12, g = c.wallMesh.geometry; let a = g.attributes.aP; if (!a) { a = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aP', a); }

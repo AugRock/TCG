@@ -11,7 +11,7 @@ const SHOPC = ['#23392f', '#2b2d33', '#7a2226', '#24406b', '#d9d2c0', '#8a5a2b',
 const SHUT = { FR: ['#dcd8cc', '#8fa3a8', '#b9c2bd', '#7d8f7a', '#a9b7c0'], IT: ['#3f6b4a', '#5b7a52', '#6b4a35', '#4f6f63'], ES: ['#3f6b4a', '#6b4a35', '#27506e'], PT: ['#2f6b52', '#7a2f2a'], GR: ['#2f6ea3', '#3f7fae'], US: ['#2b3a48', '#2f3b34', '#4a2b2b'], '': ['#7d8f7a', '#6b4a35', '#8fa3a8', '#4f6f63'] };
 
 // Couleur mesurée → couleur de palette : lumière ramenée vers le clair, teinte affirmée, bleu des ombres retiré
-export function tidy(c, k = 1.6) { const l = lum(c), b = Math.max(0, c[2] - (c[0] + c[1]) / 2 + 9), m = (c[0] + c[1]) / 2, q = clamp(b / 14, 0, 1); c = [m + (c[0] - c[1]) * (.5 - q * .32), m - (c[0] - c[1]) * (.5 - q * .32), c[2] - b]; return sat(setL(c, clamp(170 + (l - 150) * .72, 98, 218)), k).map(Math.round); }
+export function tidy(c, k = 1.6) { const l = lum(c), b = Math.max(0, c[2] - (c[0] + c[1]) / 2 + 9), m = (c[0] + c[1]) / 2, q = clamp(b / 14, 0, 1); if (c[0] < c[1] && c[1] - c[0] < 14) c = [c[1] + 2, c[1], c[2]]; c = [m + (c[0] - c[1]) * (.5 - q * .32), m - (c[0] - c[1]) * (.5 - q * .32), c[2] - b]; return sat(setL(c, clamp(170 + (l - 150) * .72, 98, 218)), k).map(Math.round); }
 export function shopTint(c) { const l = lum(c), m = Math.max(...c) - Math.min(...c); let o = sat(c, m > 24 ? 1.9 : 1.15); return setL(o, clamp(l * 1.05 + (m > 24 ? 14 : 4), 40, 215)).map(Math.round); }
 
 // Proportions par style, en fraction de travée et d'étage — les mêmes que le dessin lointain des murs (textures.js)
@@ -65,6 +65,17 @@ export class Fac {
     if (dw) { this.box(dl ? D0 + dw - .06 : D0 - .06, dl ? D0 + dw + .06 : D0 + .06, -.3, y1, .02, d - .02, c, 'flr'); this.front(D0, D0 + dw, -.1, y1, .03, c, 0, 0); this.front(D0 + .14, D0 + dw - .14, .35, y1 - .55, .045, GLASS, MAT.SHOP, (r * 97 % 1) * 255 | 0); this.front(D0 + .06, D0 + dw - .06, y1 - .42, y1 - .08, .045, GLASS, MAT.SHOP, r * 255 | 0); }
     if (awn) { const y = y1 - .02, out = 1.15, dr = .62, k = Math.max(3, Math.round(w / .55)), W = this.W, l = 1 / Math.hypot(out, dr), N = [W.nx * dr * l, out * l, W.nz * dr * l], a2 = o.stripe ? hex('#f1ebdd') : awn; for (let i = 0; i < k; i++) { const a = s0 + .05 + (w - .1) * i / k, b = s0 + .05 + (w - .1) * (i + 1) / k, q = i % 2 ? a2 : awn; this.q4([[b, y - dr, out + .1], [a, y - dr, out + .1], [a, y, .1], [b, y, .1]], N, q, MAT.CLOTH); this.q4([[b, y, .09], [a, y, .09], [a, y - dr, out + .09], [b, y - dr, out + .09]], N.map(v => -v), mixc(q, [0, 0, 0], .3), MAT.CLOTH); this.front(a, b, y - dr - .2, y - dr, out + .1, q, MAT.CLOTH, 0); } }
   }
+  // colonnade : marches, fûts à huit pans avec base et chapiteau, entablement, grandes baies sombres derrière
+  colonnade(k, c, wl, H) {
+    const R = k.w / 2, a = k.xs[0] - R * 1.5, b = k.xs[k.xs.length - 1] + R * 1.5, o = R * 1.25, dp = o + R * 1.35, { nx, nz, tx, tz } = this.W, y0 = k.y0 > .5 ? k.y0 : 0, dk = mixc(c, [90, 84, 76], .28), n = Math.min(12, Math.round(y0 / .3)), y1 = k.y1;
+    for (let i = 0; i < n; i++) this.box(a - .3 - i * .05, b + .3 + i * .05, i === n - 1 ? -.8 : y0 * (1 - (i + 1) / n), y0 * (1 - i / n), 0, dp + .1 + i * .3, i % 2 ? dk : c, 'flrt');
+    for (let i = 1; i < k.xs.length; i++) { const p = k.xs[i - 1] + R * .9, q = k.xs[i] - R * .9; if (q - p > .5) this.window(p, q, y0 + .1, y1 - .5, { trim: wl, frame: DARK, sur: 0, sill: 0, n: q - p > 1.6 ? 3 : 2, t: 1, r: 60 }); }
+    for (const x of k.xs) {
+      this.box(x - R * 1.25, x + R * 1.25, y0, y0 + .3, o - R * 1.25, o + R * 1.25, dk, 'flrt'); this.box(x - R * 1.3, x + R * 1.3, y1 - .3, y1, o - R * 1.3, o + R * 1.3, c, 'flrb'); this.box(x - R * 1.1, x + R * 1.1, y1 - .62, y1 - .3, o - R * 1.1, o + R * 1.1, dk, 'flrb');
+      const v = this.v, N = 10; for (let i = 0; i <= N; i++) { const t = i / N * Math.PI * 2, s = Math.cos(t), d = Math.sin(t); for (const [y, r] of [[y0 + .28, R], [y1 - .6, R * .86]]) this.vtx(x + s * r, y, o + d * r, tx * s + nx * d, 0, tz * s + nz * d, c, 0, 0, 0, 0); } for (let i = 0; i < N; i++) { const q = v + i * 2; this.i.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    }
+    const e = H - y1 < 6.5 ? H - y1 : 1.7, a1 = y1 + e * .38, a2 = y1 + e * .8; this.box(a, b, y1, a1, 0, dp, c, 'flrb'); this.box(a, b, a1, a2, 0, dp - .08, dk, 'flr'); for (let s = a + .4; s < b - .5; s += 1.2) this.box(s, s + .45, a1 + e * .06, a2 - e * .04, dp - .08, dp - .02, c, 'f'); this.box(a - .3, b + .3, a2, y1 + e + .1, 0, dp + .35, c, 'flrtb');
+  }
   pack() { return { n: this.v, p: new Float32Array(this.p), nr: new Int8Array(this.n), c: new Uint8Array(this.c), k: new Uint8Array(this.k), i: new Uint32Array(this.i) }; }
 }
 
@@ -91,16 +102,16 @@ export function settle(p, W) {
 
 // W : mur complet ; D : fiches ; shops : [{ s, w, y, h, c }] enseignes réelles posées sur ce mur
 export function dress(g, W, D, shops, cc) {
-  g.at(W); const sd = W.seed, rn = k => hash(sd, k, 23), H = W.eave, lite = W.lite;
+  g.at(W); const sd = W.seed, rn = k => hash(sd, k, 23), H = W.eave, lite = W.lite, K = D[0]?.colo, Ka = K ? K.xs[0] - K.w : 0, Kb = K ? K.xs[K.xs.length - 1] + K.w : 0; if (K) g.colonnade(K, tidy(K.col), D[0].wall, H);
   for (const d of D) {
     const T = d.T, wl = d.wall, L = lum(wl), brick = W.st === 6, trim = brick ? hex('#dfd3bd') : L > 200 ? mixc(wl, [150, 138, 120], .22).map(v => v) : mixc(wl, WHITE, .42), frame = T.frame === 'd' ? DARK : T.frame === 'm' ? hex('#aeb4b6') : WHITE, stone = mixc(wl, [120, 112, 100], .25);
     if (D.length > 1) g.front(d.a, d.b, -1.2, Math.min(W.H, H + .5), .014, wl, 0, 0);
     const mine = shops.filter(s => s.s >= d.a && s.s < d.b), top = mine.length ? Math.max(...mine.map(s => s.y + s.h / 2 + .14)) : 0; let first = d.floors.length ? d.floors[0].y0 : H; const F = d.floors.filter(f => f.y0 > top + (f.rail ? .25 : .12) && f.y0 > 2.2); if (F.length) first = F[0].y0;
     const pal = SHUT[cc] || SHUT[''], shutc = d.shc || hex(pal[Math.floor(rn(5) * .999 * pal.length)]), iron = IRON, sd0 = Math.round(d.a * 7);
     F.forEach((f, j) => {
-      if (f.cont) { const a = Math.max(d.a + .15, d.cols[0].c - d.cols[0].w / 2 - .5), l = d.cols[d.cols.length - 1], b = Math.min(d.b - .15, l.c + l.w / 2 + .5); g.balcony(a, b, f.y0 - .02, .8, stone, iron); } else if (f.band && j) g.box(d.a, d.b, f.y0 - .42, f.y0 - .27, 0, .09, trim, 'ftb');
+      if (K && f.y0 < K.y1 + 1.8) { /* derrière les colonnes */ } else if (f.cont) { const a = Math.max(d.a + .15, d.cols[0].c - d.cols[0].w / 2 - .5), l = d.cols[d.cols.length - 1], b = Math.min(d.b - .15, l.c + l.w / 2 + .5); g.balcony(a, b, f.y0 - .02, .8, stone, iron); } else if (f.band && j) g.box(d.a, d.b, f.y0 - .42, f.y0 - .27, 0, .09, trim, 'ftb');
       d.cols.forEach((c, i) => {
-        if (!f.on[i]) return; const s0 = c.c - c.w / 2, s1 = c.c + c.w / 2, r = Math.floor(hash(sd + i * 3.1 + sd0, j * 1.7) * 255), fr = f.y1 - f.y0 > 1.9;
+        if (!f.on[i]) return; const s0 = c.c - c.w / 2, s1 = c.c + c.w / 2; if (K && s1 > Ka && s0 < Kb && f.y0 < Math.max(K.y1 + 1.8, H - 6.5)) return; const r = Math.floor(hash(sd + i * 3.1 + sd0, j * 1.7) * 255), fr = f.y1 - f.y0 > 1.9;
         if (T.loggia && d.guess) { g.window(s0, s1, f.y0, f.y1, { trim, frame, sur: 0, sill: 0, n: 3, r }); g.balcony(s0 - .15, s1 + .15, f.y0 - .02, 1.05, stone, iron, rn(8) < .6 ? mixc(wl, WHITE, .35) : 0); return; }
         const room = Math.min(i ? s0 - (d.cols[i - 1].c + d.cols[i - 1].w / 2) : (s0 - d.a) * 2, i + 1 < d.cols.length ? d.cols[i + 1].c - d.cols[i + 1].w / 2 - s1 : (d.b - s1) * 2);
         g.window(s0, s1, f.y0, f.y1, { trim, frame, sur: T.sur && room > .4 ? T.sur : 0, sill: !f.cont && !f.rail, shut: d.sh && !f.cont && !f.arch && room > c.w * .9 + .1, shutc, arch: f.arch, n: c.w > 1.75 ? 3 : 2, t: fr && T.frame === 'w', r });
@@ -112,9 +123,9 @@ export function dress(g, W, D, shops, cc) {
     if (T.cor && H > 5) { g.box(d.a, d.b, H - .32, H - .02, 0, .2, trim, 'ftb'); g.box(d.a, d.b, H - .02, H + .14, 0, .36, trim, 'ftb'); if (T.cor > 1 && !lite) for (let s = d.a + .4; s < d.b - .3; s += .85) g.box(s, s + .16, H - .3, H - .02, .2, .33, trim, 'flrb'); }
     const gh = Math.min(first - .3, 4.4); if (H > 6 && (T.sur || T.cor) && first < H) g.box(d.a, d.b, gh - .02, gh + .13, 0, .12, trim, 'ftb');
     // rez-de-chaussée : vraies enseignes, devantures vues sur la photo, sinon portes et fenêtres
-    const taken = [], seg = d.ground || []; if (W.gt === 2) continue;
+    const taken = K ? [[Ka - .5, Kb + .5]] : [], seg = d.ground || []; if (W.gt === 2) continue;
     const front = (a, b, h, c, k, y) => { taken.push([a, b]); const r = hash(k + sd, 4), aw = hash(k + sd, 6) < (cc === 'JP' ? .12 : .34); g.shop(a, b, h, c, { r, seed: k + sd, fas: y ? clamp((h - y) * 2, .45, .9) : .6, awn: aw ? CLOTH[Math.floor(hash(k, sd, 7) * .999 * CLOTH.length)] : 0, stripe: hash(k, sd, 8) < .4 }); };
-    mine.sort((a, b) => a.s - b.s); mine.forEach((s, k) => { const pr = k ? (mine[k - 1].s + s.s) / 2 : d.a, nx = k + 1 < mine.length ? (s.s + mine[k + 1].s) / 2 : d.b, hw = Math.min(Math.max(s.w / 2 + .25, 1.6), s.s - pr - .12, nx - s.s - .12); if (hw < .8) return; const q = seg.find(e => s.s >= e.a && s.s < e.b); front(s.s - hw, s.s + hw, s.y + s.h / 2 + .06, q && q.dw > 24 ? shopTint(q.c) : s.c || SHOPC[Math.floor(hash(s.s, sd) * .999 * SHOPC.length)], Math.round(s.s * 10), s.y); });
+    mine.sort((a, b) => a.s - b.s); mine.forEach((s, k) => { if (K && s.s > Ka && s.s < Kb) return; const pr = k ? (mine[k - 1].s + s.s) / 2 : d.a, nx = k + 1 < mine.length ? (s.s + mine[k + 1].s) / 2 : d.b, hw = Math.min(Math.max(s.w / 2 + .25, 1.6), s.s - pr - .12, nx - s.s - .12); if (hw < .8) return; const q = seg.find(e => s.s >= e.a && s.s < e.b); front(s.s - hw, s.s + hw, s.y + s.h / 2 + .06, q && q.dw > 24 ? shopTint(q.c) : s.c || SHOPC[Math.floor(hash(s.s, sd) * .999 * SHOPC.length)], Math.round(s.s * 10), s.y); });
     if (H > 5) for (const e of seg) if (e.dw > 26 && e.open > .45 && e.b - e.a < 14 && !taken.some(([a, b]) => b > e.a && a < e.b)) { const n = Math.max(1, Math.round((e.b - e.a) / 5.5)), hh = Math.min(gh - .1, 3.7); if (hh > 2.6) for (let i = 0; i < n; i++) front(e.a + (e.b - e.a) * i / n + .12, e.a + (e.b - e.a) * (i + 1) / n - .12, hh, shopTint(e.c), Math.round(e.a * 10) + i); }
     if (first > 2.7 || H < 4.5) { const y1 = Math.min(H < 4.5 ? H * .84 : 2.65, gh - .35), dk = Math.floor(rn(9) * .999 * d.cols.length), dc = [WOOD, hex('#2f4a42'), hex('#27405c'), hex('#5a2a28'), hex('#4b4f52')][Math.floor(rn(10) * 4.99)]; if (y1 > 1.7) d.cols.forEach((c, i) => { const w = i === dk ? Math.min(c.w, 1.5) : c.w, s0 = c.c - w / 2, s1 = c.c + w / 2; if (taken.some(([a, b]) => b > s0 - .3 && a < s1 + .3)) return; if (i === dk && s1 - s0 > .7) g.door(s0, s1, Math.min(y1, 2.75), dc, trim, 90); else g.window(s0, s1, Math.max(.85, y1 - 1.75), y1, { trim, frame, sur: T.sur, sill: 1, shut: d.sh && c.w < 1.6, shutc, n: c.w > 1.75 ? 3 : 2, r: Math.floor(hash(sd + i, 99) * 255) }); }); }
   }

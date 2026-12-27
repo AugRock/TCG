@@ -1,7 +1,7 @@
 // Atelier des façades (en arrière-plan) : télécharge les photos de rue, redresse chaque mur, le mesure, puis le redessine en volumes.
 // La photo est jetée aussitôt mesurée : le jeu n'en montre jamais un pixel.
-import { measure } from './facade.js';
-import { Fac, dress, guess, settle, tidy } from './facadegeo.js';
+import { measure, columns } from './facade.js';
+import { Fac, dress, guess, settle, tidy, WIN } from './facadegeo.js';
 import { clamp } from './geo.js';
 
 const D = Math.PI / 180, API = 'https://api.panoramax.xyz/api/pictures/', walls = new Map();
@@ -33,6 +33,7 @@ function finish(key, A) { // toutes les prises de vue du mur sont là : on mesur
   if (A.got > A.w * .5) try {
     const r = measure(A.px, A.w, A.h, A.m, { seg: A.seg, fh: W.eave / W.F });
     if (r) { D = r.parts.map(p => settle(p, W)); const big = r.parts.reduce((a, b) => (b.b - b.a) * b.f > (a.b - a.a) * a.f ? b : a); if (big.f > .28 && r.veg < .3) col = tidyOf(D, r, big); if (D.every(d => !d)) D = null; else D.forEach((d, i) => { const p = r.parts[i]; if (d) d.ground = p.ground; else { const g = guess({ ...W, L: p.b - p.a, col: D.find(Boolean).wall }); if (g) { g.a = p.a; g.b = p.b; g.cols.forEach(c => { c.c += p.a; }); D[i] = g; } } }); if (D) { D = D.filter(Boolean); D[0].a = 0; D[D.length - 1].b = W.L; for (let i = 1; i < D.length; i++) D[i].a = D[i - 1].b; } }
+    const k = columns(A.px, A.w, A.h, A.m); if (k) { if (!D) { const g = guess(col ? { ...W, col } : W); D = [g || { a: 0, b: W.L, wall: tidy(k.col), floors: [], cols: [], T: WIN[1], m: 1 }]; } D[0].m = 1; k.y1 = Math.min(k.y1, W.eave - 1.7); if (k.y1 - k.y0 > 3) D[0].colo = k; }
   } catch (e) { console.warn('façade', e); }
   D ? build(key, W, D, shops) : invent(key, W, shops, col);
 }

@@ -19,9 +19,9 @@ const curve = pts => x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1
 
 const LOWI = [0, 2, 4, 6, 8];
 export function carParts(kind = 'hatch', hi = true) {
-  const B = BODY[kind], hl = B.L / 2, lv = +hi, NS = [9, 30, 72][lv], ra = B.r + .055, parts = { paint: [], glass: [], black: [], light: [], tail: [], chrome: [] };
+  const B = BODY[kind], hl = B.L / 2, lv = +hi, NS = [7, 12][lv], ra = B.r + .055, parts = { paint: [], glass: [], black: [], light: [], tail: [], chrome: [] };
   const xs = new Set(); for (let i = 0; i <= NS; i++) xs.add(+(-hl + B.L * i / NS).toFixed(4));
-  const na = [4, 8, 14][lv]; for (const a of B.ax) for (let i = 0; i <= na; i++) { const t = Math.PI * i / na; xs.add(+clamp(a + Math.cos(t) * ra, -hl, hl).toFixed(4)); }
+  for (const [x] of B.roof) xs.add(+x.toFixed(4)); const na = [3, 6][lv]; for (const a of B.ax) for (let i = 0; i <= na; i++) { const t = Math.PI * i / na; xs.add(+clamp(a + Math.cos(t) * ra, -hl, hl).toFixed(4)); }
   const X = [...xs].sort((a, b) => a - b), end = x => { const d = hl - Math.abs(x); return d; };
   const wid = x => { const d = end(x), f = x > 0 ? .62 : .42; return (B.W / 2) * (1 - .3 * Math.pow(clamp(1 - d / f, 0, 1), 2.6) - (x > 0 ? .02 : 0)); };
   const roof = curve(B.roof), r0 = B.roof[0][0], r1 = B.roof[B.roof.length - 1][0];
@@ -39,9 +39,9 @@ export function carParts(kind = 'hatch', hi = true) {
   const tall = kind === 'van' || kind === 'suv', nh = half(0).length, isT = j => { const q = j < nh - 1 ? j : 2 * (nh - 1) - 1 - j; return hi ? q === 3 || tall && q === 2 : q === 1; };
   mesh(rows, (i, j) => X[i] < -hl + (hi ? .22 : .1) && isT(j) ? 'tail' : (j === 0 || j === rows[0].length - 2) && Math.min(...B.ax.map(a => Math.abs(X[i] - a))) > ra ? 'black' : 'paint');
   for (const s of [-1, 1]) {                    // faces avant et arrière, légèrement bombées
-    const h = half(s * hl), nz = [5, 7, 9][lv], R = [];
+    const h = half(s * hl), nz = [4, 5][lv], R = [];
     for (let k = 0; k <= nz; k++) { const u = -1 + 2 * k / nz; R.push(h.slice(0, -1).map(([y, z]) => [s * (hl + (.045 + (y < .52 ? .035 : 0)) * (1 - u ** 4)) - s * clamp(1 - 0, 0, 1) * .06 * (y > .8 ? 1 : 0), y, u * z])); }
-    mesh(s > 0 ? R : R.reverse(), (i, j) => s < 0 && (i < (lv > 1 ? 2 : 1) || i >= nz - (lv > 1 ? 2 : 1)) && isT(j) ? 'tail' : s > 0 && Math.abs(-1 + 2 * (i + .5) / nz) < .62 && (hi ? j === 2 || j === 3 : j === 1) ? 'black' : h[j + 1][0] < .5 ? 'black' : 'paint');
+    mesh(s > 0 ? R : R.reverse(), (i, j) => s < 0 && (i < 1 || i >= nz - 1) && isT(j) ? 'tail' : s > 0 && Math.abs(-1 + 2 * (i + .5) / nz) < .62 && (hi ? j === 2 || j === 3 : j === 1) ? 'black' : h[j + 1][0] < .5 ? 'black' : 'paint');
   }
   // habitacle
   const gx = X.filter(x => x >= r0 && x <= r1); if (gx[0] > r0) gx.unshift(r0); if (gx[gx.length - 1] < r1) gx.push(r1);
@@ -54,9 +54,9 @@ export function carParts(kind = 'hatch', hi = true) {
   push('black', bx(B.L * .93, .16, B.W * .84, 0, .3, 0)); for (const a of B.ax) push('black', bx(ra * 1.9, .5, B.W * .8, a, .42, 0));
   // optiques, calandre, plaques, rétroviseurs
   for (const s of [-1, 1]) {
-    const yh = B.nose - .03, wf = wid(hl - .1); push('light', new THREE.SphereGeometry(1, [6, 10, 14][lv], [4, 6, 8][lv]).scale(.13, .062, .17).rotateY(-s * .5).translate(hl - .135, yh, s * (wf - .06))); push('black', new THREE.SphereGeometry(1, [6, 10, 14][lv], [4, 6, 8][lv]).scale(.128, .082, .205).rotateY(-s * .5).translate(hl - .14, yh - .004, s * (wf - .06)));
+    const yh = B.nose - .03, wf = wid(hl - .1); push('light', new THREE.SphereGeometry(1, [6, 8][lv], [3, 4][lv]).scale(.13, .062, .17).rotateY(-s * .5).translate(hl - .135, yh, s * (wf - .06))); push('black', new THREE.SphereGeometry(1, [6, 8][lv], [3, 4][lv]).scale(.128, .082, .205).rotateY(-s * .5).translate(hl - .14, yh - .004, s * (wf - .06)));
     
-    push('paint', new THREE.SphereGeometry(1, [5, 8, 12][lv], [3, 5, 8][lv]).scale(.075, .07, .11).translate(r1 - .28, B.belt + .09, s * (W + .08))); push('black', bx(.04, .03, .12, r1 - .26, B.belt + .05, s * (W - .01)));
+    push('paint', new THREE.SphereGeometry(1, [5, 6][lv], [3, 4][lv]).scale(.075, .07, .11).translate(r1 - .28, B.belt + .09, s * (W + .08))); push('black', bx(.04, .03, .12, r1 - .26, B.belt + .05, s * (W - .01)));
     if (hi) { for (const d of [B.ax[1] + .56, .04, r1 - .2]) push('black', bx(.008, B.belt - .38, .012, d, (B.belt + .3) / 2, s * wid(d) * .995)); for (const d of [-.62, .42]) push('chrome', bx(.16, .022, .03, d - .1, B.belt - .13, s * (wid(d) * .985))); }
   }
   push('chrome', bx(.02, .045, .16, hl + .05, B.nose - .035, 0));
@@ -64,19 +64,19 @@ export function carParts(kind = 'hatch', hi = true) {
   return { parts, B };
 }
 export function wheel(r, hi = true) {
-  const n = hi ? 28 : 16, t = new THREE.LatheGeometry([[r * .62, -.1], [r * .9, -.105], [r * .985, -.08], [r, -.03], [r, .03], [r * .985, .08], [r * .9, .105], [r * .62, .1]].map(p => new THREE.Vector2(...p)), n).rotateX(Math.PI / 2), G = [col(t, '#17181a')];
+  const n = hi ? 14 : 10, t = new THREE.LatheGeometry([[r * .62, -.1], [r * .9, -.105], [r * .985, -.08], [r, -.03], [r, .03], [r * .985, .08], [r * .9, .105], [r * .62, .1]].map(p => new THREE.Vector2(...p)), n).rotateX(Math.PI / 2), G = [col(t, '#17181a')];
   G.push(col(new THREE.CylinderGeometry(r * .64, r * .64, .14, n).rotateX(Math.PI / 2), '#25272a')); for (let i = 0; i < 5; i++) for (const s of [-1, 1]) G.push(col(new THREE.BoxGeometry(r * .13, r * .56, .03).translate(0, r * .33, s * .085).rotateZ(i / 5 * 6.2832), '#b9bdc2'));
-  for (const s of [-1, 1]) G.push(col(new THREE.CylinderGeometry(r * .13, r * .13, .03, 12).rotateX(Math.PI / 2).translate(0, 0, s * .095), '#d0d3d6'), col(new THREE.TorusGeometry(r * .62, r * .035, hi ? 6 : 3, n).translate(0, 0, s * .09), '#c2c6ca'));
+  for (const s of [-1, 1]) G.push(col(new THREE.CylinderGeometry(r * .13, r * .13, .03, 6).rotateX(Math.PI / 2).translate(0, 0, s * .095), '#d0d3d6'), col(new THREE.TorusGeometry(r * .62, r * .035, 3, n).translate(0, 0, s * .09), '#c2c6ca'));
   return fin(G);
 }
 export function simpleCar(kind, near = false) { // voiture garée ou en circulation : un seul maillage teinté par instance
-  const { parts, B } = carParts(kind, near ? 1 : 0), C = { paint: '#f2f2f2', glass: '#0d1114', black: '#101113', light: '#e8e8e2', tail: '#8e1212', chrome: '#9a9d9f' }, G = [];
-  for (const k in parts) for (const g of parts[k]) G.push(col(g, C[k])); if (near) { const w = wheel(B.r, false); for (const a of B.ax) for (const s of [-1, 1]) G.push(w.clone().translate(a, B.r, s * (B.W / 2 - .115))); return fin(G); } for (const a of B.ax) for (const s of [-1, 1]) { const w = new THREE.CylinderGeometry(B.r, B.r, .2, 14).rotateX(Math.PI / 2).translate(a, B.r, s * (B.W / 2 - .12)); G.push(col(w, '#131416')); G.push(col(new THREE.CylinderGeometry(B.r * .6, B.r * .6, .21, 10).rotateX(Math.PI / 2).translate(a, B.r, s * (B.W / 2 - .12)), '#8b8f93')); }
+  const { parts, B } = carParts(kind, near ? 1 : 0), C = { paint: '#f2f2f2', glass: '#24333f', black: '#1c1e21', light: '#e8e8e2', tail: '#8e1212', chrome: '#9a9d9f' }, G = [];
+  for (const k in parts) for (const g of parts[k]) G.push(col(g, C[k])); if (near) { const w = wheel(B.r, false); for (const a of B.ax) for (const s of [-1, 1]) G.push(w.clone().translate(a, B.r, s * (B.W / 2 - .115))); return fin(G); } for (const a of B.ax) for (const s of [-1, 1]) { const w = new THREE.CylinderGeometry(B.r, B.r, .2, 8).rotateX(Math.PI / 2).translate(a, B.r, s * (B.W / 2 - .12)); G.push(col(w, '#131416')); G.push(col(new THREE.CylinderGeometry(B.r * .6, B.r * .6, .21, 6).rotateX(Math.PI / 2).translate(a, B.r, s * (B.W / 2 - .12)), '#8b8f93')); }
   return fin(G);
 }
 
 export function tinyCar(kind) { // voiture lointaine : silhouette extrudée, une centaine de triangles
-  const B = BODY[kind], hl = B.L / 2, W = B.W / 2, V = [], C = [], tri = (a, b, c, k) => { V.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(k.r, k.g, k.b); }, K = c => new THREE.Color(c), pt = K('#f2f2f2'), gl = K('#0d1114'), bk = K('#101113');
+  const B = BODY[kind], hl = B.L / 2, W = B.W / 2, V = [], C = [], tri = (a, b, c, k) => { V.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(k.r, k.g, k.b); }, K = c => new THREE.Color(c), pt = K('#f2f2f2'), gl = K('#24333f'), bk = K('#1c1e21');
   const ex = (P, w, side, rim) => { for (const s of [-1, 1]) for (let i = 1; i + 1 < P.length; i++) { const t = [P[0], P[i], P[i + 1]].map(([x, y]) => [x, y, s * w(y)]); tri(...(s > 0 ? t : t.reverse()), side); } P.forEach((a, i) => { const b = P[(i + 1) % P.length], q = (p, s) => [p[0], p[1], s * w(p[1])], k = rim(i); tri(q(b, -1), q(b, 1), q(a, 1), k); tri(q(b, -1), q(a, 1), q(a, -1), k); }); };
   ex([[-hl, .3], [hl, .3], [hl, B.nose], [B.roof[B.roof.length - 1][0], B.hood], [-hl, B.belt + .03]], () => W * .96, pt, () => pt);
   const R = B.roof, f = R[R.length - 1][0], r = R[0][0], top = [R[2][0], R[R.length - 2][0]]; ex([[r, B.belt], [f, B.belt], [top[1], B.H - .06], [top[0], B.H - .04]], y => W * (y > B.belt + .1 ? .7 : .9), gl, i => i === 2 ? pt : gl);

@@ -108,13 +108,13 @@ export function prepare(list, cc, lat, lon = 0) {
     const big = /industrial|warehouse|hangar|supermarket|factory|manufacture|sports|stadium/.test(c) || b.sub === 'industrial' || (!c && b.A > 1800 && !b.floors && !dense);
     const church = /church|cathedral|chapel|basilica|abbey|monastery/.test(c), civic = /school|university|college|public|civic|government|hospital|museum|library|train_station|townhall|theatre|courthouse/.test(c) || b.sub === 'civic' || b.sub === 'education';
     const office = /office|commercial|bank|hotel|retail/.test(c) || b.sub === 'commercial';
-    b.church = church; b.small = small;
+    b.church = church; b.small = small; if (b.mon && b.height && !b.floors && b.A > 700 && b.height < 17 && Math.abs(b.height * 10 - Math.round(b.height * 10)) > 1e-3) b.height = 0; // hauteur estimée par satellite, trop basse pour un monument
     let fl = b.floors, style, col, roof = b.roof, fh;
     if (!fl && !b.height) {
       let f = 0, n = 0; near(b, q => { f += q.f; n += q.n; });
       const loc = n >= 3 ? f / n : all.n > 30 ? all.f / all.n : 0;
       if (small || b.part) fl = 1; else if (home) fl = att > 0.25 && loc ? clamp(Math.round(loc * 0.7 + s - 0.5), 1, 4) : s < 0.35 ? 1 : 2;
-      else if (big) fl = 1; else if (church) fl = 4; else if (civic) fl = 3;
+      else if (big) fl = 1; else if (church) fl = 4; else if (/theatre|courthouse/.test(c)) fl = 4; else if (civic) fl = 3;
       else if (c || att > 0.2) fl = clamp(Math.round((loc || (att > 0.25 ? 3 : 2)) + s * 1.6 - 0.8), 1, 12);
       else fl = b.A < 220 ? (s < 0.4 ? 1 : 2) : clamp(Math.round(loc || 3), 1, 8);
     }
@@ -122,7 +122,7 @@ export function prepare(list, cc, lat, lon = 0) {
     // style
     if (small) style = /garage|garages|shed|hangar/.test(c) ? S.BLANK : S.RENDER;
     else if (big) style = S.METAL;
-    else if (church) style = S.STONE;
+    else if (church || b.mon && est < 12) style = S.STONE;
     else if (b.mat === 'glass' || est > 18 && (NAM.has(cc) ? s < 0.55 : s < 0.35)) style = S.GLASS;
     else if (b.mat === 'brick') style = S.BRICK;
     else if (est > 11) style = NAM.has(cc) ? (s < 0.5 ? S.BRICK : S.PANEL) : s < 0.5 ? S.PANEL : S.BALCONY;
