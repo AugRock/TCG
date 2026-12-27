@@ -18,7 +18,7 @@ export function noise(size, cells, seed) {
 export function fbm(size, cells, oct, seed, gain = .5) { const o = new Float32Array(size * size); let a = 1, s = 0; for (let k = 0; k < oct; k++) { const n = noise(size, cells << k, seed + k * 17); for (let i = 0; i < o.length; i++) o[i] += n[i] * a; s += a; a *= gain; } for (let i = 0; i < o.length; i++) o[i] /= s; return o; }
 
 // Façades vues de loin : chaque couche = une travée × un étage, en aplats. Masque : r = vitre, g = teinte propre au bâtiment (volets, devanture), b = couleur du mur.
-export const BAY = [2.5, 2.7, 3.4, 3.6, 3.2, 3.2, 2.9, 6, 3.5, 3.2, 3, 3.6, 3, 3];
+export const BAY = [2.5, 2.7, 3.2, 3.6, 3.2, 3.2, 2.9, 6, 3.4, 3.1, 3, 3.2, 3, 3, 3.1, 2.4, 2.4, 2.8, 2.7, 2.6, 2.4, 2.9, 3.4, 5.4];
 export function facadeTextures(N = 128) {
   const A = [], B = [];
   const layer = draw => {
@@ -28,7 +28,7 @@ export function facadeTextures(N = 128) {
   };
   const W = '#ffffff', wall = { t: 1 }, V = { g: 1 }, G = '#3d5468', L = '#f3efe6', D = '#2f3337', I = '#26292c';
   // fenêtre : mêmes proportions que les volumes (facadegeo.js) ; y compté depuis le haut
-  const win = (r, T, o = {}) => { const w = T.w, h = T.h, X = .5 - w / 2, Y = 1 - T.y - h, f = o.fr || (T.frame === 'd' ? D : T.frame === 'm' ? '#aeb4b6' : L); if (T.sur) r(X - .045, Y - .04, w + .09, h + .045, '#ece8de', { t: .75 }); r(X, Y, w, h, f); const n = o.n || 2, b = .02, c = (w - b * (n + 1)) / n; for (let i = 0; i < n; i++) r(X + b + i * (c + b), Y + .018, c, h - .036, G, V); if (!o.ns) r(X - .05, Y + h, w + .1, .028, '#ece8de', { t: .75 }); if (o.sh) for (const q of [X - .045 - w * .46, X + w + .045]) r(q, Y, w * .46, h, '#c9cdc6', { s: 1 }); if (o.rail) { r(X - .03, Y + h * .62, w + .06, .02, I); for (let i = 0; i <= 8; i++) r(X - .02 + (w + .04) * i / 8 - .005, Y + h * .62, .012, h * .38, I); } };
+  const win = (r, T, o = {}) => { const w = T.w, h = T.h, X = .5 - w / 2, Y = 1 - T.y - h, f = o.fr || (T.frame === 'd' ? D : T.frame === 'm' ? '#aeb4b6' : L); if (T.sur) r(X - .045, Y - .04, w + .09, h + .045, '#ece8de', { t: .75 }); r(X, Y, w, h, f); const n = o.n || 2, b = .02, c = (w - b * (n + 1)) / n; for (let i = 0; i < n; i++) r(X + b + i * (c + b), Y + .018, c, h - .036, G, V); r(X, Y, w, .032, '#6f6a62', { t: .55 }); r(X, Y, .022, h, '#8b857b', { t: .55 }); if (!o.ns) r(X - .05, Y + h, w + .1, .028, '#ece8de', { t: .75 }); if (o.sh) for (const q of [X - .045 - w * .46, X + w + .045]) r(q, Y, w * .46, h, '#c9cdc6', { s: 1 }); if (o.rail) { r(X - .03, Y + h * .62, w + .06, .02, I); for (let i = 0; i <= 8; i++) r(X - .02 + (w + .04) * i / 8 - .005, Y + h * .62, .012, h * .38, I); } };
   const door = (r, w, h, c = '#6d4630') => { r(.5 - w / 2 - .05, 1 - h - .05, w + .1, h + .05, '#ece8de', { t: .75 }); r(.5 - w / 2, 1 - h, w, h, c); r(.5 - w / 2 + .03, 1 - h + .03, w - .06, h * .16, G, V); };
   const base = r => r(0, 0, 1, 1, W, wall), four = (a, b, c, d) => { layer(a); layer(b); layer(c); layer(d); };
   WIN.forEach((T, st) => {

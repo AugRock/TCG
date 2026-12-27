@@ -5,8 +5,9 @@ import { TileSource, parseRoads, parseBuildings, parseBase, parsePlaces, landmar
 import { prepare, buildBuildings, inside, segDist, EdgeGrid, S } from './buildings.js';
 import { prepareRoads, buildGround, K, leftHand, resample, off, fromC, lenOf, union } from './roads.js';
 import { Imagery } from './imagery.js';
+import { Lidar, refine, trees as laserTrees } from './lidar.js';
 
-let F, dem, demFar, src, img, cc = '';
+let F, dem, demFar, src, img, lidar, cc = '';
 const city = new Map(), bases = new Map();
 
 const lru = (m, k, max, make) => { if (m.has(k)) { const v = m.get(k); m.delete(k); m.set(k, v); return v; } const v = make(); m.set(k, v); if (m.size > max) m.delete(m.keys().next().value); return v; };
@@ -24,14 +25,14 @@ function cityTile(tx, ty) {
 }
 
 // Commerces réels → façade la plus proche donnant sur la rue
+const rues = t => { if (t.rg) return t.rg; const rg = t.rg = new EdgeGrid(24); for (const s of t.net.surf) if (s.r.drive && s.r.sub !== 'driveway' || s.r.cls === 'pedestrian') for (let i = 1; i < s.pts.length; i++) rg.add(s.pts[i - 1][0], s.pts[i - 1][1], s.pts[i][0], s.pts[i][1], s.w); return rg; };
 async function assignShops(t) {
-  if (t.shops) return t.shops; const pl = parsePlaces(src, await src.raw('places', 14, t.tx, t.ty), 14, t.tx, t.ty);
-  const rg = new EdgeGrid(24); for (const s of t.net.surf) if (s.r.drive && s.r.sub !== 'driveway' || s.r.cls === 'pedestrian') for (let i = 1; i < s.pts.length; i++) rg.add(s.pts[i - 1][0], s.pts[i - 1][1], s.pts[i][0], s.pts[i][1], s.w);
+  if (t.shops) return t.shops; const pl = parsePlaces(src, await src.raw('places', 14, t.tx, t.ty), 14, t.tx, t.ty), rg = rues(t);
   const m = new Map();
   for (const p of pl) {
     let best = null, bd = 13;
     t.grid.near(p.x, p.z, 13, e => {
-      const b = t.list[e[4]]; if (b.small || b.part && b.minH > 0) return; const L = Math.hypot(e[2] - e[0], e[3] - e[1]); if (L < 2.8) return; let [d, u] = segDist(p.x, p.z, ...e);
+      const b = t.list[e[4]]; if (b.small || b.church || b.corps || b.part && b.minH > 0) return; const L = Math.hypot(e[2] - e[0], e[3] - e[1]); if (L < 2.8) return; let [d, u] = segDist(p.x, p.z, ...e);
       const nx = (e[3] - e[1]) / L, nz = -(e[2] - e[0]) / L; if (d - Math.min(L, 9) * 0.12 >= bd) return;
       const ei = b.ring.findIndex(q => q[0] === e[0] && q[1] === e[1]); if (ei < 0 || b.party[ei]) return;
       const mx = (e[0] + e[2]) / 2 + nx * 5, mz = (e[1] + e[3]) / 2 + nz * 5; let rd = 1e9; rg.near(mx, mz, 14, r => { rd = Math.min(rd, segDist(mx, mz, r[0], r[1], r[2], r[3])[0] - r[4] / 2); }); if (rd > 9) return;
@@ -88,24 +89,32 @@ function boxBlur(a, w, r) {
 }
 
 async function cityChunk({ x, y, lod }) {
-  const s = F.tileSize(16), [ox, oz] = F.tileOrigin(16, x, y), B = [ox, oz, ox + s, oz + s], t = await cityTile(x >> 2, y >> 2), near = (q, m) => q[0] > ox - m && q[1] > oz - m && q[0] < ox + s + m && q[1] < oz + s + m;
+  const s = F.tileSize(16), [ox, oz] = F.tileOrigin(16, x, y), B = [ox, oz, ox + s, oz + s], [t, las] = await Promise.all([cityTile(x >> 2, y >> 2), Promise.race([lidar.get(x, y, lod), new Promise(r => setTimeout(r, lod ? 7000 : 4500))])]), near = (q, m) => q[0] > ox - m && q[1] > oz - m && q[0] < ox + s + m && q[1] < oz + s + m;
   const list = t.list.filter(b => b.cx >= ox && b.cz >= oz && b.cx < ox + s && b.cz < oz + s), out = { ox, oz, s, cc: t.cc }, tr = [];
+  for (const b of list) { b.o ??= { ax: b.ax, roof: b.roof, eave: b.eave, rh: b.rh, H: b.H, fl: b.fl, libre: null, lid: null, dirL: null }; Object.assign(b, b.o); if (las) refine(b, las, dem, lod, t.list); if (b.corps && !b.lid && !b.libre && b.A > 250) { let h = 0, n = 0; for (const q of t.list.concat(b.hors)) if (q.par === b && q.minH < 3 && q.H) { h += (q.eave || q.H) * q.A; n += q.A; } if (n) { b.eave = b.H = clamp(h / n * .8, 4, 60); b.rh = 0; b.roof = 'flat'; b.fl = Math.max(1, Math.round(b.eave / (b.fh || 3.3))); b.lid = { t: 'flat' }; } } } // on repart toujours des données de la carte
   const put = g => { for (const k in g) if (g[k]?.buffer) tr.push(g[k].buffer); return g; };
   const shops = lod ? null : await assignShops(t), bg = buildBuildings(list, dem, lod, shops);
   out.wall = put(bg.wall.pack(ox, oz)); out.roof = put(bg.roof.pack(ox, oz)); if (bg.rail.v) out.rail = put(bg.rail.pack(ox, oz));
   let ymax = -1e9, ymin = 1e9; for (const b of list) { ymax = Math.max(ymax, b.y + b.H + 6); ymin = Math.min(ymin, b.y); } out.ymax = ymax; out.ymin = ymin;
-  const trees = [], T = (X, Z, k, sc, sd) => trees.push(X, dem.h(X, Z) - .05, Z, sc, k, sd);
+  const trees = [], T = (X, Z, k, sc, sd, w = sc) => trees.push(X, dem.h(X, Z) - .05, Z, sc, k, sd, w); let vrais = null;
+  if (las) { // vrais arbres, vus par le laser
+    const m = 320, bc = canvas(m, m), c = bc.getContext('2d', { willReadFrequently: true }), e = 8, q = m / (s + 2 * e); c.setTransform(q, 0, 0, q, (e - ox) * q, (e - oz) * q); c.fillStyle = c.strokeStyle = '#fff'; c.lineWidth = 1.6; for (const b of t.list) if (b.bb[2] > ox - e && b.bb[3] > oz - e && b.bb[0] < ox + s + e && b.bb[1] < oz + s + e) { c.beginPath(); path(c, b.ring); c.closePath(); c.fill(); c.stroke(); }
+    const d = c.getImageData(0, 0, m, m).data, mask = (X, Z) => { const i = (X - ox + e) * q | 0, j = (Z - oz + e) * q | 0; return i < 0 || j < 0 || i >= m || j >= m || d[(j * m + i) * 4 + 3] > 90; }; vrais = laserTrees(las, B, mask, lod ? 11 : 3.8, lod ? 360 : 900); const alt = dem.h(ox + s / 2, oz + s / 2);
+    for (const [X, Z, H, r0] of vrais) { const r = clamp(r0, H * .17, H * .4), h = hash(X * 9, Z * 9), pin = alt > 1500 ? h < .85 : H > 9 && H / r > 4.6 ? h < .75 : alt > 800 && h < .4; T(X, Z, pin ? 1 : H < 3.8 && r > 1 ? 3 : 0, pin ? H / 8.9 : H < 3.8 && r > 1 ? H / 1.5 : H / 8.5, h, pin ? clamp(r / 2.3, .5, 2.2) : H < 3.8 && r > 1 ? r / .8 : clamp(r / 2.6, .42, 2.3)); }
+  }
+  const pres = (X, Z, d) => vrais.some(v => Math.abs(v[0] - X) < d && Math.abs(v[1] - Z) < d);
   const base = t.base, inB = (X, Z) => X >= B[0] && X < B[2] && Z >= B[1] && Z < B[3];
-  for (const q of base.trees) if (inB(q.x, q.z)) { const h = hash(q.x * 9, q.z * 9); if (lod && h > .75) continue; T(q.x, q.z, q.shrub ? 3 : q.palm ? 2 : q.needle ? 1 : 0, q.shrub ? 1 : 0.75 + h * .6, h); }
-  for (const l of base.rows) for (const q of resample(l, 8)) if (inB(q[0], q[1])) { const h = hash(q[0] * 9, q[1] * 9); T(q[0], q[1], 0, .8 + h * .45, h); }
+  for (const q of base.trees) if (inB(q.x, q.z)) { const h = hash(q.x * 9, q.z * 9); if (vrais) { if (!lod && !pres(q.x, q.z, 3.5)) T(q.x, q.z, q.shrub ? 3 : q.needle ? 1 : 0, .42 + h * .15, h); continue; } if (lod && h > .75) continue; T(q.x, q.z, q.shrub ? 3 : q.palm ? 2 : q.needle ? 1 : 0, q.shrub ? 1 : 0.75 + h * .6, h); }
+  if (!vrais) for (const l of base.rows) for (const q of resample(l, 8)) if (inB(q[0], q[1])) { const h = hash(q[0] * 9, q[1] * 9); T(q[0], q[1], 0, .8 + h * .45, h); }
 
   if (lod) {
+    if (!vrais) {
     // forêts lointaines clairsemées
     const st = 15; for (let X = Math.ceil(ox / st) * st; X < ox + s; X += st) for (let Z = Math.ceil(oz / st) * st; Z < oz + s; Z += st) {
       const px = X + (hash(X, Z) - .5) * 12, pz = Z + (hash(Z, X) - .5) * 12; if (!inB(px, pz)) continue;
       const a = base.areas.find(a => (a.c === 'forest' || a.c === 'wood') && inside(a.poly[0], px, pz) && !a.poly.slice(1).some(h => inside(h, px, pz))); if (!a) continue;
       let ok = true; t.grid.near(px, pz, 4, () => { ok = false; }); if (ok) T(px, pz, a.needle || F.lat > 58 ? 1 : 0, 1.1 + hash(X, Z, 3) * .5, hash(X, Z, 4));
-    }
+    } }
     out.trees = new Float32Array(trees); tr.push(out.trees.buffer); return [out, tr];
   }
 
@@ -124,7 +133,7 @@ async function cityChunk({ x, y, lod }) {
 
   // végétation des bois, parcs et jardins
   const st = 7.5; let low = 0; for (const b of list) if (b.fl <= 2) low++; const garden = list.length > 6 && low / list.length > 0.55;
-  for (let X = Math.ceil(ox / st) * st; X < ox + s; X += st) for (let Z = Math.ceil(oz / st) * st; Z < oz + s; Z += st) {
+  if (!vrais) for (let X = Math.ceil(ox / st) * st; X < ox + s; X += st) for (let Z = Math.ceil(oz / st) * st; Z < oz + s; Z += st) {
     const px = X + (hash(X * 3, Z) - .5) * 7, pz = Z + (hash(Z * 3, X) - .5) * 7, h = hash(X, Z, 7); if (!inB(px, pz)) continue; const k = at(px, pz); if (k > 1) continue;
     const a = base.areas.filter(a => a.k > 0 && inside(a.poly[0], px, pz) && !a.poly.slice(1).some(q => inside(q, px, pz))).pop();
     if (a && (a.c === 'forest' || a.c === 'wood')) { T(px, pz, a.needle || F.lat > 58 ? 1 : 0, .8 + h * .6, h); continue; }
@@ -132,6 +141,11 @@ async function cityChunk({ x, y, lod }) {
     let clear = true; t.grid.near(px, pz, 3, e => { if (segDist(px, pz, e[0], e[1], e[2], e[3])[0] < 2.6) clear = false; }); if (!clear) continue;
     if (a && /scrub|heath/.test(a.c)) { if (h < .5) T(px, pz, 3, .8 + h, h); } else if (garden && h < .2) T(px, pz, h < .1 ? 3 : h < .125 ? 1 : 0, .5 + h * 2, h * 5); else if (a && a.c === 'park' && !base.trees.length && h < .12) T(px, pz, 0, .9 + h * 3, h * 8);
   }
+  if (vrais) for (let i = trees.length - 7; i >= 0; i -= 7) { // le laser voit le haut du feuillage : le tronc, lui, n'est jamais sur la chaussée
+    const x = trees[i], z = trees[i + 2], libre = (X, Z) => { const k = at(X, Z); return k !== 3 && k !== 5 && k !== 4; }; if (libre(x, z)) continue; let p = null; for (let r = 1.2; r < 7 && !p; r += 1.2) for (let a = 0; a < 8; a++) { const X = x + Math.cos(a * .7854) * (r + .7), Z = z + Math.sin(a * .7854) * (r + .7); if (inB(X, Z) && libre(X, Z)) { p = [X, Z]; break; } }
+    if (p) { trees[i] = p[0]; trees[i + 1] = dem.h(p[0], p[1]) - .05; trees[i + 2] = p[1]; } else trees.splice(i, 7);
+  }
+  { const g = rues(t); for (let i = 0; i < trees.length; i += 7) { if (trees[i + 4] > 3) continue; let pres = 0; const x = trees[i], z = trees[i + 2]; g.near(x, z, 22, e => { if (!pres && segDist(x, z, e[0], e[1], e[2], e[3])[0] < 24) pres = 1; }); if (!pres) trees[i + 4] += 4; } } // loin des rues : arbre plus simple
   out.trees = new Float32Array(trees); tr.push(out.trees.buffer);
 
   // mobilier urbain
@@ -197,7 +211,7 @@ async function nav({ x, y }) { // réseau routier d'une tuile, pour la carte, le
 let ready; onmessage = async e => {
   const { id, type } = e.data;
   try {
-    if (type === 'init') { F = new Frame(e.data.lat, e.data.lon); dem = new Dem(F, demZoom(F)); demFar = {}; src = new TileSource(e.data.release, F); img = new Imagery(e.data.imagery); city.clear(); bases.clear(); postMessage({ id, r: 1 }); return; }
+    if (type === 'init') { F = new Frame(e.data.lat, e.data.lon); dem = new Dem(F, demZoom(F)); demFar = {}; src = new TileSource(e.data.release, F); img = new Imagery(e.data.imagery); lidar = new Lidar(F, e.data.fin); city.clear(); bases.clear(); postMessage({ id, r: 1 }); return; }
     const [r, tr] = await { terrain, city: cityChunk, nav }[type](e.data); postMessage({ id, r }, tr);
   } catch (err) { postMessage({ id, err: String(err?.stack || err) }); }
 };

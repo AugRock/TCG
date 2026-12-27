@@ -1,6 +1,6 @@
 // Lecture des tuiles vectorielles mondiales Overture (bâtiments, routes, nature, commerces).
 import { PMTiles, VectorTile, PbfReader } from '../vendor/data.js';
-import { hash } from './geo.js';
+import { hash, clamp } from './geo.js';
 
 const BUCKET = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com';
 const FALLBACK = '2026-12-16.0';
@@ -115,34 +115,42 @@ export function parseRoads(src, layers, z, x, y) {
 const num = v => { const n = +v; return isFinite(n) ? n : 0; };
 export function parseBuildings(src, layers, z, x, y) {
   const out = [], S = src.f.tileSize(z), [ox, oz] = src.f.tileOrigin(z, x, y);
-  const parts = layers.building_part, withParts = new Set();
+  const parts = layers.building_part, withParts = new Set(), par = new Map(); // par : l'enveloppe d'un bâtiment décrit morceau par morceau
   if (parts) for (let i = 0; i < parts.length; i++) withParts.add(parts.feature(i).properties.building_id);
   const add = (L, isPart) => {
     if (!L) return;
     for (let i = 0; i < L.length; i++) {
       const f = L.feature(i), p = f.properties; if (f.type !== 3 || p.is_underground === true) continue;
-      if (!isPart && p.has_parts && withParts.has(p.id)) continue;
+      const env = !isPart && p.has_parts && withParts.has(p.id), P0 = isPart ? par.get(p.building_id) : null;
       for (const poly of polygons(src.geom(f, z, x, y))) {
         let r = poly[0], x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
         for (const [a, b] of r) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); z0 = Math.min(z0, b); z1 = Math.max(z1, b); }
         const m = S * 62 / 4096, holes = poly.slice(1);
-        // bâtiment tronqué par le bord de tuile : on le coupe net à la limite, la tuile voisine fait l'autre moitié
-        if (x0 < ox - m || z0 < oz - m || x1 > ox + S + m || z1 > oz + S + m) {
+        // à cheval sur deux tuiles : [ce qui dépasse, ce qui est chez nous]. Une seule des deux le construit ; s'il est long des deux côtés, chacune fait sa moitié
+        const bords = [[ox - x0, x1 - ox], [oz - z0, z1 - oz], [x1 - ox - S, ox + S - x0], [z1 - oz - S, oz + S - z0]];
+        let loin = bords.some(([o, i]) => o > m && i <= m); const coupe = !loin && bords.some(([o]) => o > m); if (loin && !env && !P0) continue; // une enveloppe ou un morceau d'à côté reste utile à connaître
+        if (coupe) {
           r = clipRect(r, ox, oz, ox + S, oz + S); if (r.length < 3 || area(r) < 1) continue;
           x0 = Math.max(x0, ox); z0 = Math.max(z0, oz); x1 = Math.min(x1, ox + S); z1 = Math.min(z1, oz + S);
         }
         r = simplify(r); const A = area(r); if (A < 3) continue;
         let cx = 0, cz = 0; for (const q of r) { cx += q[0]; cz += q[1]; } cx /= r.length; cz /= r.length;
-        if (cx < ox || cz < oz || cx >= ox + S || cz >= oz + S) continue;
-        out.push({ ring: r, holes: holes.map(h => simplify(h)).filter(h => Math.abs(area(h)) > 4), A, cx, cz, bb: [x0, z0, x1, z1], part: isPart,
+        if ([ox - cx, oz - cz, cx - ox - S, cz - oz - S].some((d, k) => d >= 0 && !(bords[k][1] > m))) { loin = true; if (!env && !P0) continue; }
+        cx = clamp(cx, ox + .2, ox + S - .2); cz = clamp(cz, oz + .2, oz + S - .2);
+        const o = { ring: r, holes: holes.map(h => simplify(h)).filter(h => Math.abs(area(h)) > 4), A, cx, cz, bb: [x0, z0, x1, z1], part: isPart,
           cls: p.class || '', sub: p.subtype || '', height: num(p.height), floors: num(p.num_floors), minH: num(p.min_height) || num(p.min_floor) * 3.1,
           roof: p.roof_shape || '', roofH: num(p.roof_height), roofMat: p.roof_material || '', roofCol: p.roof_color || '', roofDir: p.roof_direction, across: p.roof_orientation === 'across',
-          col: p.facade_color || '', mat: p.facade_material || '', name: p['@name'] || '', ml: !!p['@geometry_source'] && !/OpenStreetMap|Esri/.test(p['@geometry_source']), seed: hash(cx * 7, cz * 7) });
+          col: p.facade_color || '', mat: p.facade_material || '', name: p['@name'] || '', ml: !!p['@geometry_source'] && !/OpenStreetMap|Esri/.test(p['@geometry_source']), seed: hash(cx * 7, cz * 7) };
+        if (env) { o.nus = 0; o.corps = 1; o.hors = []; o.loin = loin; o.coupe = coupe; const q = par.get(p.id); if (!q || q.A < A) par.set(p.id, o); continue; }
+        if (loin) { if (P0 && !P0.coupe && o.minH < 3) { P0.nus += A; P0.hors.push(o); } continue; }
+        if (P0) { o.par = P0; if (o.minH < 3) P0.nus += A; if (!o.height && o.roofH > 14 && o.roofH > 3 * Math.sqrt(A)) continue; } // flèche sans hauteur connue : donnée douteuse
+        out.push(o);
       }
     }
   };
-  add(layers.building, false); add(parts, true);
-  return unghost(out);
+  add(layers.building, false); add(parts, true); const L = unghost(out); L.env = [...par.values()].filter(e => !e.loin);
+  for (const e of L.env) if (e.A > 60 && e.nus < e.A * .8) L.push(e); // morceaux incomplets : le relevé laser donnera le reste du volume
+  return L;
 }
 
 // Certains bâtiments ne viennent pas de la carte mais d'une détection automatique sur photo aérienne : camions, tentes, sculptures.
@@ -254,7 +262,7 @@ export function landmarks(src, layers, z, x, y, list) {
   const L = layers.place; if (!L) return; const inside = (r, X, Z) => { let k = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > Z !== r[j][1] > Z && X < (r[j][0] - r[i][0]) * (Z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
   for (let i = 0; i < L.length; i++) {
     const f = L.feature(i), p = f.properties; if (p.confidence < .72) continue; const cat = (J(p.taxonomy)?.primary || '') + ' ' + (p.basic_category || ''), n = p['@name'] || '', t = LM.find(l => l[1].test(cat) && l[2].test(n)); if (!t) continue;
-    const [X, Z] = src.geom(f, z, x, y)[0][0]; let b = null, bd = t[0] === 'church' ? .5 : 14; for (const q of list) { if (q.cls || q.part || q.A < t[3] || X < q.bb[0] - 14 || X > q.bb[2] + 14 || Z < q.bb[1] - 14 || Z > q.bb[3] + 14) continue; let d = 14; if (inside(q.ring, X, Z)) d = 0; else for (let k = 0; k < q.ring.length; k++) { const a = q.ring[k], c = q.ring[(k + 1) % q.ring.length], ex = c[0] - a[0], ez = c[1] - a[1], u = Math.max(0, Math.min(1, ((X - a[0]) * ex + (Z - a[1]) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(a[0] + ex * u - X, a[1] + ez * u - Z)); } if (d < bd) { bd = d; b = q; } }
+    const [X, Z] = src.geom(f, z, x, y)[0][0]; let b = null, bd = t[0] === 'church' ? .5 : 14; for (const q of list.env?.length ? list.concat(list.env) : list) { if (q.cls || q.part || q.A < t[3] || X < q.bb[0] - 14 || X > q.bb[2] + 14 || Z < q.bb[1] - 14 || Z > q.bb[3] + 14) continue; let d = 14; if (inside(q.ring, X, Z)) d = 0; else for (let k = 0; k < q.ring.length; k++) { const a = q.ring[k], c = q.ring[(k + 1) % q.ring.length], ex = c[0] - a[0], ez = c[1] - a[1], u = Math.max(0, Math.min(1, ((X - a[0]) * ex + (Z - a[1]) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(a[0] + ex * u - X, a[1] + ez * u - Z)); } if (d < bd) { bd = d; b = q; } }
     if (b) { b.cls = t[0]; b.name ||= n; b.mon = 1; }
   }
 }

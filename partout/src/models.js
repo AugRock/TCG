@@ -108,7 +108,7 @@ export function propGeos(cc) {
   const G = '#3c4348', D = '#23272a', g = {}, us = cc === 'US' || cc === 'CA';
   g.lamp = fin([cyl(0, 0, 0, .09, .055, 7.2, G, 8), col(new THREE.CylinderGeometry(.035, .045, 1.5, 6).rotateZ(Math.PI / 2 - .12).translate(.7, 7.22, 0), G), box(1.55, 7.3, 0, .62, .09, .24, D)]);
   g.lampHead = fin([box(1.55, 7.245, 0, .5, .03, .18, '#ffffff')]);
-  const head = (x, y, z) => [box(x, y, z, .2, .86, .28, D), ...['#c92a1c', '#e09a1a', '#1fa34a'].map((c, i) => col(new THREE.CylinderGeometry(.09, .09, .03, 14).rotateZ(Math.PI / 2).translate(x + .115, y + .27 - i * .27, z), i === 2 ? c : '#3a1c14'))];
+  const head = (x, y, z) => [box(x, y, z, .2, .86, .28, D), ...['#c92a1c', '#e09a1a', '#1fa34a'].map((c, i) => col(new THREE.CylinderGeometry(.09, .09, .03, 8).rotateZ(Math.PI / 2).translate(x + .115, y + .27 - i * .27, z), i === 2 ? c : '#3a1c14'))];
   g.signal = fin([cyl(0, 0, 0, .07, .06, 3.3, us ? '#6b6f70' : G, 8), ...head(.12, 2.75, 0), ...(us ? [col(new THREE.CylinderGeometry(.05, .07, 6, 6).rotateX(Math.PI / 2).translate(0, 5.6, 3), '#6b6f70'), cyl(0, 3.2, 0, .06, .06, 2.4, '#6b6f70', 8), ...head(.12, 5.4, 5.4)] : [box(.1, 1.45, 0, .12, .34, .13, D)])]);
   const oct = new THREE.CylinderGeometry(.38, .38, .02, 8).rotateY(Math.PI / 8).rotateZ(Math.PI / 2), ring = new THREE.CylinderGeometry(.42, .42, .015, 8).rotateY(Math.PI / 8).rotateZ(Math.PI / 2);
   g.stop = fin([cyl(0, 0, 0, .035, .035, 2.6, '#9a9d9e', 6), col(ring.translate(.04, 2.45, 0), '#f2f2f0'), col(oct.translate(.052, 2.45, 0), '#b0161a'), box(.07, 2.45, 0, .01, .14, .5, '#f2f2f0')]);
@@ -120,7 +120,7 @@ export function propGeos(cc) {
   g.shelter = fin([box(-.7, 2.45, 0, 1.5, .08, 3.9, D), ...[-1.85, 1.85].map(z => box(-1.35, 1.2, z, .07, 2.4, .07, D)), ...[-1.85, 1.85].map(z => box(-.1, 1.2, z, .07, 2.4, .07, D)), box(-1.38, 1.35, 0, .02, 1.9, 3.7, '#5f7378'), box(-1.05, .48, 0, .32, .05, 2.4, '#8c8f90'), box(-.7, 1.3, 1.86, 1.1, 1.8, .1, '#d8dcdc')]);
   g.mast = fin([cyl(0, 0, 0, .13, .1, 7.6, '#5b6468', 8), col(new THREE.CylinderGeometry(.035, .035, 3, 5).rotateZ(Math.PI / 2).translate(1.5, 6.4, 0), '#5b6468')]); g.recycling = fin([box(0, .75, 0, 1.2, 1.5, 1.3, '#3d6a55'), box(0, 1.53, 0, 1.24, .08, 1.34, '#e0b93a')]);
   g.postbox = cc === 'FR' ? fin([box(0, .8, 0, .34, 1.15, .42, '#f2c617')]) : fin([cyl(0, 0, 0, .22, .22, 1.3, us ? '#1f3f7a' : '#b31b1b', 12), cyl(0, 1.3, 0, .25, .1, .14, us ? '#1f3f7a' : '#b31b1b', 12)]);
-  g.pole = fin([cyl(0, 0, 0, .15, .11, 9, '#6b5a48', 7), box(0, 8.3, 0, .1, .1, 1.9, '#6b5a48')]); g.bikes = fin([-.7, 0, .7].flatMap(z => [col(new THREE.TorusGeometry(.38, .025, 6, 12, Math.PI).rotateY(0).translate(0, .42, z), '#8c9093'), box(-.38, .21, z, .05, .42, .05, '#8c9093'), box(.38, .21, z, .05, .42, .05, '#8c9093')]));
+  g.pole = fin([cyl(0, 0, 0, .15, .11, 9, '#6b5a48', 7), box(0, 8.3, 0, .1, .1, 1.9, '#6b5a48')]); g.bikes = fin([-.7, 0, .7].flatMap(z => [col(new THREE.TorusGeometry(.38, .028, 3, 6, Math.PI).rotateY(0).translate(0, .42, z), '#8c9093'), box(-.38, .21, z, .05, .42, .05, '#8c9093'), box(.38, .21, z, .05, .42, .05, '#8c9093')]));
   g.cabinet = fin([box(0, .6, 0, .4, 1.2, .9, '#a9aca4')]); const leg = []; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) leg.push(col(new THREE.CylinderGeometry(.08, .12, 30.2, 4).rotateX(b * .1).rotateZ(-a * .1).translate(a * 1.5, 15, b * 1.5), '#8d9396')); g.pylon = fin([...leg, box(0, 24, 0, .3, .3, 13, '#8d9396'), box(0, 28, 0, .3, .3, 9, '#8d9396')]);
   return g;
 }
