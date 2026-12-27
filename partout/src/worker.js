@@ -5,6 +5,7 @@ import { TileSource, parseRoads, parseBuildings, parseBase, parsePlaces, landmar
 import { prepare, buildBuildings, inside, segDist, EdgeGrid, S } from './buildings.js';
 import { prepareRoads, tirant, buildGround, K, leftHand, resample, off, fromC, lenOf, union } from './roads.js';
 import { Imagery } from './imagery.js';
+import { place, proches, tablier } from './lieux.js';
 import { Lidar, refine, trees as laserTrees } from './lidar.js';
 
 let F, dem, demFar, src, img, lidar, cc = '';
@@ -19,7 +20,7 @@ async function cityTile(tx, ty, plein) {
     const [bt, tt, base, at] = await Promise.all([src.raw('buildings', 14, tx, ty), src.raw('transportation', 14, tx, ty), baseTile(13, tx >> 1, ty >> 1), cc ? null : src.raw('addresses', 14, tx, ty)]);
     const s = F.tileSize(14), [ox, oz] = F.tileOrigin(14, tx, ty); await dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200);
     if (!cc) cc = countryOf(at) || countryOf(null, await src.raw('places', 14, tx, ty)) || cc;
-    const list = parseBuildings(src, bt, 14, tx, ty); columnize(list); const grid = prepare(list, cc, F.lat, F.lon), roads = parseRoads(src, tt, 14, tx, ty), grand = roads.some(r => r.fl.bridge.length && lenOf(r.pts) > 60), large = grand ? await baseTile(11, tx >> 3, ty >> 3) : null, S11 = F.tileSize(11), O11 = F.tileOrigin(11, tx >> 3, ty >> 3), net = prepareRoads(roads, grid, dem, cc, large ? tirant(large.water, dem, [O11[0], O11[1], O11[0] + S11, O11[1] + S11]) : undefined);
+    const pose = tablier(F); const list = place(F, parseBuildings(src, bt, 14, tx, ty)); columnize(list); const grid = prepare(list, cc, F.lat, F.lon), roads = parseRoads(src, tt, 14, tx, ty), grand = roads.some(r => r.fl.bridge.length && lenOf(r.pts) > 60), large = grand ? await baseTile(11, tx >> 3, ty >> 3) : null, S11 = F.tileSize(11), O11 = F.tileOrigin(11, tx >> 3, ty >> 3), eau = large && tirant(large.water, dem, [O11[0], O11[1], O11[0] + S11, O11[1] + S11]), hauteur = pose || eau ? (x, z) => Math.max(pose ? pose(x, z) : -1e9, eau ? eau(x, z) : -1e9) : undefined, net = prepareRoads(roads, grid, dem, cc, hauteur);
     const J = [], L = tt.connector; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), n = net.node.get(f.properties.id); if (n && n.n >= 3) { const q = src.geom(f, 14, tx, ty)[0][0]; J.push([q[0], q[1], n.w]); } }
     return { tx, ty, ox, oz, s, base, list, grid, roads, net, J, cc, shops: null };
   });
@@ -150,6 +151,7 @@ async function cityChunk({ x, y, lod }) {
     if (p) { trees[i] = p[0]; trees[i + 1] = dem.h(p[0], p[1]) - .05; trees[i + 2] = p[1]; } else trees.splice(i, 7);
   }
   { const g = rues(t); for (let i = 0; i < trees.length; i += 7) { if (trees[i + 4] > 3) continue; let pres = 0; const x = trees[i], z = trees[i + 2]; g.near(x, z, 22, e => { if (!pres && segDist(x, z, e[0], e[1], e[2], e[3])[0] < 24) pres = 1; }); if (!pres) trees[i + 4] += 4; } } // loin des rues : arbre plus simple
+  for (const m of proches(F)) if (!m.b) for (let i = trees.length - 7; i >= 0; i -= 7) if (Math.hypot(trees[i] - m.x, trees[i + 2] - m.z) < (m.vide || m.R * .85)) trees.splice(i, 7); // pas d'arbre dans un monument
   out.trees = new Float32Array(trees); tr.push(out.trees.buffer);
 
   // mobilier urbain

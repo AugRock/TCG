@@ -230,6 +230,8 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
   }
   // ponts
   const decks = [];
+  // deux tabliers côte à côte (voies séparées, trottoir, piste cyclable) : pas de muret entre eux
+  const voisin = (b, p, q, n, sg, hw) => { const x = (p[0] + q[0]) / 2 + n[0] * sg * (hw + .9), z = (p[1] + q[1]) / 2 + n[1] * sg * (hw + .9), y = (p[2] + q[2]) / 2; for (const o of net.bridges) { if (o === b) continue; const P = o.prof, W = o.w / 2 + 1.4; for (let i = 1; i < P.length; i++) { const u = P[i - 1], v = P[i]; if (Math.min(u[0], v[0]) - x > W || x - Math.max(u[0], v[0]) > W || Math.min(u[1], v[1]) - z > W || z - Math.max(u[1], v[1]) > W) continue; const [d, t] = segDist(x, z, u[0], u[1], v[0], v[1]); if (d < W && Math.abs(u[2] + (v[2] - u[2]) * t - y) < 1.6) return true; } } return false; };
   for (const b of net.bridges) {
     if (!hitBox(b.pts, b.w, B, 4)) continue; const P = b.prof, r = b.r, walkway = r.drive && r.rank < 9 && r.cls !== 'track', hw = b.w / 2 + (walkway ? 1.6 : r.drive ? 0.8 : 0.3), N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; return [-(c[1] - a[1]) / l, (c[0] - a[0]) / l]; });
     decks.push({ p: P.map(p => [p[0], p[1], p[2]]), hw });
@@ -240,7 +242,7 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
       const flat = (o0, o1, dy, k) => G.quad(V(0, o0, dy, U, k), V(0, o1, dy, U, k), V(1, o1, dy, U, k), V(1, o0, dy, U, k));
       const wall = (o, y0, y1, sg, k) => { const n = [na[0] * sg, 0, na[1] * sg]; sg > 0 ? G.quad(V(0, o, y1, n, k), V(0, o, y0, n, k), V(1, o, y0, n, k), V(1, o, y1, n, k)) : G.quad(V(0, o, y0, n, k), V(0, o, y1, n, k), V(1, o, y1, n, k), V(1, o, y0, n, k)); };
       flat(-b.w / 2, b.w / 2, 0.02, top);
-      for (const sg of [-1, 1]) { const o0 = sg * b.w / 2, o1 = sg * hw; flat(Math.min(o0, o1), Math.max(o0, o1), 0.17, walkway ? K.SIDEWALK : K.CONCRETE); wall(o0, 0, 0.17, -sg, K.KERB); wall(o1, -1.1, 0.95, sg, K.CONCRETE); wall(o1 - sg * 0.18, 0.17, 0.95, -sg, K.CONCRETE); flat(Math.min(o1, o1 - sg * .18), Math.max(o1, o1 - sg * .18), 0.95, K.CONCRETE); }
+      for (const sg of [-1, 1]) { const o0 = sg * b.w / 2, o1 = sg * hw; if (voisin(b, a, c, na, sg, hw)) { flat(Math.min(o0, o1 + sg * 1.3), Math.max(o0, o1 + sg * 1.3), r.drive && walkway ? 0.17 : 0.03, walkway ? K.SIDEWALK : K.CONCRETE); if (walkway) wall(o0, 0, 0.17, -sg, K.KERB); continue; } flat(Math.min(o0, o1), Math.max(o0, o1), 0.17, walkway ? K.SIDEWALK : K.CONCRETE); wall(o0, 0, 0.17, -sg, K.KERB); wall(o1, -1.1, 0.95, sg, K.CONCRETE); wall(o1 - sg * 0.18, 0.17, 0.95, -sg, K.CONCRETE); flat(Math.min(o1, o1 - sg * .18), Math.max(o1, o1 - sg * .18), 0.95, K.CONCRETE); }
       const dn = [0, -1, 0]; G.quad(V(0, hw, -1.1, dn, K.CONCRETE), V(0, -hw, -1.1, dn, K.CONCRETE), V(1, -hw, -1.1, dn, K.CONCRETE), V(1, hw, -1.1, dn, K.CONCRETE));
       const g = dem.h(a[0], a[1]); const pas = a[2] - g > 25 ? 40 : a[2] - g > 12 ? 12 : 5; if (i && i % pas === 0 && a[2] - g > 3) for (const o of b.w > 9 ? [-hw * .55, hw * .55] : [0]) { // piles
         const px = a[0] + na[0] * o, pz = a[1] + na[1] * o, R = 0.8; for (let k = 0; k < 8; k++) { const t0 = k / 8 * 6.2832, t1 = (k + 1) / 8 * 6.2832, n = [Math.cos((t0 + t1) / 2), 0, Math.sin((t0 + t1) / 2)], vx = (t, y) => G.vert(px + Math.cos(t) * R, y, pz + Math.sin(t) * R, n, K.CONCRETE); G.quad(vx(t1, g - 4), vx(t0, g - 4), vx(t0, a[2] - 1), vx(t1, a[2] - 1)); }

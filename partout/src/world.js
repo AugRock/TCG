@@ -143,5 +143,5 @@ export class World {
     const D = c?.decks; if (D) for (const d of D) { const P = d.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (Math.abs(x - a[0]) > 20 || Math.abs(z - a[1]) > 20) continue; const t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2; if (t < -.05 || t > 1.05) continue; const o = Math.abs((x - a[0]) * dz - (z - a[1]) * dx) / Math.sqrt(l2); if (o > d.hw) continue; const g = a[2] + (b[2] - a[2]) * clamp(t, 0, 1) + .02; if (g < y + 1.2 && (g > h || k === 4)) { h = g; k = 3; } } }
     return [h, k];
   }
-  collide(x, z, r, fn) { const s = new Set(); for (const i of [0, -90, 90]) for (const j of [0, -90, 90]) { const c = this.cellAt(x + i, z + j); /* un bâtiment à cheval est rangé dans une seule case */ if (c?.col && !s.has(c)) { s.add(c); c.col.near(x, z, r, fn); } } }
+  collide(x, z, r, fn) { this.monu?.near(x, z, r, fn); const s = new Set(); for (const i of [0, -90, 90]) for (const j of [0, -90, 90]) { const c = this.cellAt(x + i, z + j); /* un bâtiment à cheval est rangé dans une seule case */ if (c?.col && !s.has(c)) { s.add(c); c.col.near(x, z, r, fn); } } }
 }

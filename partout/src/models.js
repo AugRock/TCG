@@ -2,10 +2,10 @@
 import * as THREE from '../vendor/three.js';
 import { hash, clamp, lerp, smooth } from './geo.js';
 
-const col = (g, c) => { const k = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = k.r; a[i * 3 + 1] = k.g; a[i * 3 + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-const fin = gs => { gs = gs.map(g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g; }); return THREE.mergeGeometries(gs); };
-const box = (x, y, z, w, h, d, c, ry = 0) => col(new THREE.BoxGeometry(w, h, d).rotateY(ry).translate(x, y, z), c);
-const cyl = (x, y, z, r0, r1, h, c, n = 6) => col(new THREE.CylinderGeometry(r1, r0, h, r0 < .1 ? 4 : Math.min(n, 6), 1, r0 < .1).translate(x, y + h / 2, z), c); // peu de faces : style à facettes
+export const col = (g, c) => { const k = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = k.r; a[i * 3 + 1] = k.g; a[i * 3 + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+export const fin = gs => { gs = gs.map(g => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g; }); return THREE.mergeGeometries(gs); };
+export const box = (x, y, z, w, h, d, c, ry = 0) => col(new THREE.BoxGeometry(w, h, d).rotateY(ry).translate(x, y, z), c);
+export const cyl = (x, y, z, r0, r1, h, c, n = 6) => col(new THREE.CylinderGeometry(r1, r0, h, r0 < .1 ? 4 : Math.min(n, 6), 1, r0 < .1).translate(x, y + h / 2, z), c); // peu de faces : style à facettes
 
 /* ---------- voitures ---------- */
 // Profils : L longueur, W largeur, H hauteur, capot, ligne de toit [x, y]…

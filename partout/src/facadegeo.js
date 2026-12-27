@@ -34,7 +34,7 @@ const M = MAT; export const WIN = [
   { w: .32, y: .28, h: .48, frame: 'w', shut: .7, m: M.CREPI, sill: .95, head: .35, d: .22, cor: 5, garage: .5, fleur: .3 },                               // HOUSE
   { w: .38, y: .26, h: .52, frame: 'w', sur: 4, shut: .4, m: M.BOIS, sill: .85, head: .4, d: .1, cor: 5, porche: .6 },                                      // SIDING
   null,                                                                                                                                                  // BLANK
-  { w: .36, y: .16, h: .66, sur: 3, frame: 'w', cor: 2, arch: 1, m: M.TAILLE, sill: .7, head: .5, d: .3, base: 1, coch: .6, pil: .45, shut: .12 },          // STONE
+  { w: .36, y: .16, h: .66, sur: 3, frame: 'w', cor: 2, arch: 1, m: M.TAILLE, sill: .7, head: .5, d: .3, base: 1, coch: .6, pil: .45 },          // STONE
   { w: .60, y: .16, h: .60, frame: 'm', slab: 1, m: M.CREPI, sill: .7, head: .5, d: .14, cor: 6, clim: .4, blade: .5, deux: 1 },                            // ASIA
   null,                                                                                                                                                  // TRIM
   { w: .32, y: .26, h: .50, frame: 'w', sur: 3, shut: .65, m: M.MOELLON, sill: .85, head: .5, d: .32, cor: 1, coin: .7, fleur: .35 },                       // RUBBLE  14

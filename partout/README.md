@@ -23,6 +23,7 @@ Commandes : flèches ou ZQSD/WASD, espace pour le frein à main ; boutons à l'�
 |---|---|---|
 | Routes, bâtiments, eau, arbres, commerces | Overture Maps (dont OpenStreetMap) | Monde |
 | Dessin des façades | Mesuré sur les photos à 360° de Panoramax, puis redessiné | Surtout la France ; ailleurs, façades générées selon le pays |
+| Hauteurs, formes de toit, silhouettes, arbres | Relevé laser LiDAR HD de l'IGN | France |
 | Relief | IGN (France), Terrain Tiles sur AWS (ailleurs) | Monde |
 | Couleur du sol et des toits | Photos aériennes publiques, réduites à une couleur par facette : IGN, swisstopo, PDOK, PNOA, basemap.at, GSI, USGS | France, Suisse, Pays-Bas, Espagne, Autriche, Japon, États-Unis |
 | Recherche d'adresse | Photon ; en secours la Géoplateforme (France) | Monde |
@@ -41,13 +42,23 @@ Tout ce qui s'affiche est de la géométrie à facettes avec les couleurs du jeu
 4. `src/facadegeo.js` construit la façade à partir de cette fiche : encadrements, garde-corps, devantures avec le vrai nom du commerce, stores,
    portique et marches des monuments.
 
+La photo donne la couleur et le caractère du mur ; le reste (fenêtres creusées, matière, toit, volets) suit le style de la région ou du pays.
 Un mur sans photo utilisable reçoit une façade plausible pour le pays, l'époque et le nombre d'étages (`src/buildings.js`).
 
 Autres repères : les théâtres, églises, mairies, musées et gares sont reconnus par leur nom dans la carte ; les colonnes commémoratives ont leur propre
 forme ; les centres anciens sous ardoise ont de grands combles, des lucarnes et des souches de brique.
 Les petites détections automatiques de « bâtiments » (tentes, camions, sculptures) sont écartées là où le quartier a été cartographié à la main.
 
-Limites connues : une façade cachée par des arbres ou des terrasses est mal mesurée ; statues, sculptures et fontaines ne sont pas modelées ;
+### Volumes, monuments et vie
+
+- `src/lidar.js` lit le relevé laser : vraie hauteur, vraie forme de toit, clochers, et chaque arbre à sa place et à sa taille.
+- `src/lieux.js` liste les monuments sculptés à la main et `src/monuments.js` les construit : ceux dont la carte ne donne qu'un volume plein
+  (tour Eiffel, tour de Tokyo, statue de la Liberté, Christ rédempteur, pyramide du Louvre, grande roue de Londres, Atomium, tour de Pise,
+  Golden Gate, pont de Brooklyn). Pour en ajouter un : une ligne dans `LIEUX`, une fonction dans `FAIT`.
+- `src/people.js` anime les passants dans le shader (un seul appel de dessin) ; terrasses et bacs à fleurs sont posés devant les vrais cafés.
+- Un grand pont passe au-dessus de l'eau à une hauteur qui dépend de la largeur à franchir (`tirant` dans `src/roads.js`).
+
+Limites connues : une façade cachée par des arbres ou des terrasses est mal mesurée ; les autres statues et les fontaines ne sont pas modelées ;
 hors de France, presque toutes les façades sont devinées, seuls les emprises, hauteurs, rues et commerces y sont réels.
 
 ## Réglages dans l'adresse
