@@ -19,29 +19,38 @@ Commandes : flèches ou ZQSD/WASD, espace pour le frein à main ; boutons à l'�
 | Élément | Source | Couverture |
 |---|---|---|
 | Routes, bâtiments, eau, arbres, commerces | Overture Maps (dont OpenStreetMap) | Monde |
-| Façades réelles | Photos à 360° de Panoramax, projetées sur les murs | Surtout la France ; ailleurs, façades générées selon le pays |
+| Dessin des façades | Mesuré sur les photos à 360° de Panoramax, puis redessiné | Surtout la France ; ailleurs, façades générées selon le pays |
 | Relief | IGN (France), Terrain Tiles sur AWS (ailleurs) | Monde |
-| Sol lointain et couleur des toits | Photos aériennes publiques : IGN, swisstopo, PDOK, PNOA, basemap.at, GSI, USGS | France, Suisse, Pays-Bas, Espagne, Autriche, Japon, États-Unis |
+| Couleur du sol et des toits | Photos aériennes publiques, réduites à une couleur par facette : IGN, swisstopo, PDOK, PNOA, basemap.at, GSI, USGS | France, Suisse, Pays-Bas, Espagne, Autriche, Japon, États-Unis |
 | Recherche d'adresse | Photon ; en secours la Géoplateforme (France) | Monde |
 | Météo | Open-Meteo | Monde |
 
 Le bouton « Voir en vrai » ouvre Google Street View à l'endroit exact où se trouve la voiture. Les images de Google ne sont pas utilisées
 dans le jeu : ses conditions interdisent d'en tirer des modèles 3D ou des textures.
 
-## Comment les photos de rue deviennent des façades (`src/street.js`)
+## Un monde redessiné, sans aucune photo à l'écran
 
-1. Les photos proches sont lues dans les tuiles vectorielles de Panoramax ; les plus récentes et les mieux localisées sont préférées.
-2. Pour chaque mur, on retient les photos prises en face et sans bâtiment entre les deux.
-3. Les photos d'amateurs, moins bien orientées, sont recalées : leur ligne de toits doit coïncider avec celle des bâtiments de la carte.
-4. La carte graphique redresse la photo sur le mur ; le ciel est retiré et l'exposition corrigée, puis le jeu applique son propre éclairage.
+Tout ce qui s'affiche est de la géométrie à facettes avec les couleurs du jeu. Les photos ne servent qu'à mesurer.
 
-Limites connues : ce qui se trouvait devant la façade (voitures, terrasses, passants floutés) reste peint sur le mur ; un mur sans photo
-bien placée garde une façade générée.
+1. `src/street.js` cherche dans Panoramax les photos prises en face de chaque mur, sans bâtiment entre les deux.
+2. `src/studio.js` redresse la photo sur le mur, hors écran, et la recale si besoin sur la ligne des toits.
+3. `src/facade.js` en tire une fiche : couleur du mur, étages, colonnes de fenêtres, volets, balcons, arcs, vitrines, colonnade.
+4. `src/facadegeo.js` construit la façade à partir de cette fiche : encadrements, garde-corps, devantures avec le vrai nom du commerce, stores,
+   portique et marches des monuments.
+
+Un mur sans photo utilisable reçoit une façade plausible pour le pays, l'époque et le nombre d'étages (`src/buildings.js`).
+
+Autres repères : les théâtres, églises, mairies, musées et gares sont reconnus par leur nom dans la carte ; les colonnes commémoratives ont leur propre
+forme ; les centres anciens sous ardoise ont de grands combles, des lucarnes et des souches de brique.
+Les petites détections automatiques de « bâtiments » (tentes, camions, sculptures) sont écartées là où le quartier a été cartographié à la main.
+
+Limites connues : une façade cachée par des arbres ou des terrasses est mal mesurée ; statues, sculptures et fontaines ne sont pas modelées ;
+hors de France, presque toutes les façades sont devinées, seuls les emprises, hauteurs, rues et commerces y sont réels.
 
 ## Réglages dans l'adresse
 
 `lat`, `lon`, `name`, `drive=1`, `q=low|med|high`, `t=` (heure, ex. `21.5`), `wx=live|clear|clouds|rain|snow`, `car`, `season`,
-`photo=0` (sans photos de rue), `ortho=0` (sans photos aériennes).
+`photo=0` (sans mesure des façades), `ortho=0` (sans couleurs aériennes).
 
 Exemple : `?lat=45.7672&lon=4.8343&name=Lyon&drive=1&t=14&wx=clear`
 

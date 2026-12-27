@@ -36,7 +36,7 @@ export class World {
     this.stamp = (this.stamp || 0) + 1; const Z0 = 10, S0 = this.f.tileSize(Z0), [rx, ry] = this.f.tileAt(Z0, px, pz), show = new Set();
     const dist = (z, x, y) => { const S = this.f.tileSize(z), [ox, oz] = this.f.tileOrigin(z, x, y); return Math.hypot(Math.max(ox - px, 0, px - ox - S), Math.max(oz - pz, 0, pz - oz - S)); };
     const node = (z, x, y) => { const k = z + '/' + x + '/' + y; let n = this.nodes.get(k); if (!n) this.nodes.set(k, n = { k, z, x, y }); n.t = this.stamp; return n; };
-    const split = (z, d) => z < 16 && d < (z === 15 ? q.near + 130 : this.f.tileSize(z) * .62), ask = n => { if (!n.mesh && !n.pend) want.push({ p: dist(n.z, n.x, n.y) * .6 - (16 - n.z) * 60, run: () => this.loadNode(n), tx: n.z >= 14 ? n.x >> (n.z - 14) : n.x, ty: n.z >= 14 ? n.y >> (n.z - 14) : n.y }); };
+    const split = (z, d) => z < 16 && d < (z === 15 ? q.near + 130 : this.f.tileSize(z) * .62), ask = n => { if (!n.mesh && !n.pend) want.push({ p: dist(n.z, n.x, n.y) * .6 - (16 - n.z) * 60 - (dist(n.z, n.x, n.y) < 40 ? 200 : 0), run: () => this.loadNode(n), tx: n.z >= 14 ? n.x >> (n.z - 14) : n.x, ty: n.z >= 14 ? n.y >> (n.z - 14) : n.y }); };
     const visit = (z, x, y) => { const n = node(z, x, y), d = dist(z, x, y); if (split(z, d)) { const c = [0, 1, 2, 3].map(i => node(z + 1, x * 2 + (i & 1), y * 2 + (i >> 1))); if (c.every(m => m.mesh)) { c.forEach(m => visit(m.z, m.x, m.y)); return; } if (n.mesh || z < 12) c.forEach(ask); } if (n.mesh) show.add(n); else ask(n); };
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (dist(Z0, Math.floor(rx) + i, Math.floor(ry) + j) < 26000) visit(Z0, Math.floor(rx) + i, Math.floor(ry) + j);
     for (const [k, n] of this.nodes) { if (n.mesh) n.mesh.visible = show.has(n); if (n.t < this.stamp - 12 && !n.pend) { this.freeNode(n); this.nodes.delete(k); } }
@@ -64,7 +64,7 @@ export class World {
   }
   link() { // relie le terrain fin et la ville détaillée posée dessus
     for (const c of this.cells.values()) {
-      const n = this.nodes.get('16/' + c.x + '/' + c.y), vis = !!n?.mesh?.visible, full = c.lod === 0 && vis; if (c.ground) c.ground.visible = vis;
+      const n = this.nodes.get('16/' + c.x + '/' + c.y), vis = !!n?.mesh?.visible, full = c.lod === 0 && vis; let trou = !vis; for (let z = 15; z > 9 && trou; z--) if (this.nodes.get(z + '/' + (c.x >> (16 - z)) + '/' + (c.y >> (16 - z)))?.mesh?.visible) trou = false; c.ok = full; if (c.ground) c.ground.visible = vis || trou; // sans relief chargé dessous, le sol des rues s'affiche seul
       c.photo = null; for (let z = 16; z > 12 && !c.photo; z--) { const m = this.nodes.get(z + '/' + (c.x >> (16 - z)) + '/' + (c.y >> (16 - z))); if (m?.mesh && m.ortho) c.photo = m; } // vraie couleur des toits
       if (c.roofU) { const n = c.photo; c.roofU.uCol.value = n ? n.tex[0] : null; n ? c.roofU.uBoxO.value.set(n.mesh.position.x, n.mesh.position.z, 1 / n.w, 1) : c.roofU.uBoxO.value.set(0, 0, 0, 0); }
       if (n?.mesh) { const u = n.mesh.material.userData.u, on = full ? c.maskTex : null; if (u.mask !== on) { u.mask = on; u.box = on ? new THREE.Vector4(c.ox, c.oz, 1 / c.s, 0) : null; if (u.sh) { u.sh.uniforms.uCity.value = on ? 1 : 0; u.sh.uniforms.uMask.value = on; if (on) u.sh.uniforms.uBox.value.copy(u.box); } } }

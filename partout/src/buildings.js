@@ -16,7 +16,7 @@ export function rgb(c) {
 }
 const P = s => s.split(' ').map(h => rgb('#' + h));
 const PAL = {
-  stone: P('d8cbb0 cfc1a5 e0d5bd d4c6a8 c9bb9e ddd1b6'),
+  stone: P('ddd5c4 d5ccb9 e4ddce d9d0bd cfc5b2 e0d8c8'),
   cream: P('dccfb9 e4dac6 d1c5b2 e9e2d3 d6cab3 c9c0b0 e0d8c9 d8d2c6 e6dcc0'),
   warm: P('dfb98a d9a578 e6cfa3 cf9a72 e3c48f d88f68 ecdcb8 c98d6a e8d5b0'),
   pastel: P('e6d9b8 d9c9a0 cfd6c4 dfcdbd c7ced2 e8e0cc d9b99b e3d3a8'),
@@ -83,10 +83,10 @@ export function prepare(list, cc, lat, lon = 0) {
   const near = (b, fn) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const c = cell.get(ck(b.cx + i * 70, b.cz + j * 70)); if (c) fn(c); } };
   const slateVsTile = (all.mat.slate || 0) - (all.mat.roof_tiles || 0);
   const tileRoof = TILEROOF.has(cc) || WARM.has(cc) || (cc === 'FR' && (Math.abs(slateVsTile) > 6 ? slateVsTile < 0 : lat < 46.3));
-  const paris = cc === 'FR' && lat > 48.78 && lat < 48.94;
+  const paris = cc === 'FR' && lat > 48.78 && lat < 48.94, old = paris && Math.hypot((lat - 48.862) * 111, (lon - 2.338) * 73) < 3.6; // vieux Paris : presque tout est haussmannien ou plus ancien
 
   for (let bi = 0; bi < list.length; bi++) {
-    const b = list[bi], r = b.ring, s = b.seed, s2 = hash(b.cx * 3, b.cz * 11, 5), c = b.cls;
+    const b = list[bi], r = b.ring;
     b.party = []; let pl = 0, per = 0, pdx = 0, pdz = 0;
     for (let i = 0; i < r.length; i++) {
       const a = r[i], q = r[(i + 1) % r.length], dx = q[0] - a[0], dz = q[1] - a[1], l = Math.hypot(dx, dz) || 1e-6, nx = dz / l, nz = -dx / l;
@@ -102,13 +102,19 @@ export function prepare(list, cc, lat, lon = 0) {
       b.party.push(hit >= 2); per += l;
       if (hit >= 2) { pl += l; const sg = Math.sign(pdx * dx + pdz * dz) || 1; pdx += dx * sg; pdz += dz * sg; }
     }
-    const att = pl / per; b.att = att; b.per = per; b.pdir = pl > 5 ? [pdx, pdz] : null;
+    b.att = pl / per; b.per = per; b.pdir = pl > 5 ? [pdx, pdz] : null;
+    if (!b.part && b.A > 60) { const q = cell.get(ck(b.cx, b.cz)); q.t = (q.t || 0) + 1; if (b.att > .12) q.m = (q.m || 0) + 1; } // part de mitoyens : reconnaît les centres anciens
+  }
+  for (let bi = 0; bi < list.length; bi++) {
+    const b = list[bi], r = b.ring, s = b.seed, s2 = hash(b.cx * 3, b.cz * 11, 5), c = b.cls, att = b.att;
+    let mi = 0, mt = 0; near(b, q => { mi += q.m || 0; mt += q.t || 0; }); const coeur = mt > 9 && mi / mt > .66;
     const home = /house|detached|bungalow|terrace|semidetached|villa|cabin|farm/.test(c), small = /garage|shed|outbuilding|hut|carport|greenhouse|kiosk|toilets|roof|shelter|service|garages/.test(c) || b.sub === 'outbuilding' || (!c && b.A < 38 && !b.floors && !b.height);
     const dense = (() => { let f = 0, n = 0; if (!c && b.A > 1800 && !b.floors) near(b, q => { f += q.f; n += q.n; }); return n > 4 && f / n > 3.4 ? f / n : 0; })();
     const big = /industrial|warehouse|hangar|supermarket|factory|manufacture|sports|stadium/.test(c) || b.sub === 'industrial' || (!c && b.A > 1800 && !b.floors && !dense);
     const church = /church|cathedral|chapel|basilica|abbey|monastery/.test(c), civic = /school|university|college|public|civic|government|hospital|museum|library|train_station|townhall|theatre|courthouse/.test(c) || b.sub === 'civic' || b.sub === 'education';
     const office = /office|commercial|bank|hotel|retail/.test(c) || b.sub === 'commercial';
     b.church = church; b.small = small; if (b.mon && b.height && !b.floors && b.A > 700 && b.height < 17 && Math.abs(b.height * 10 - Math.round(b.height * 10)) > 1e-3) b.height = 0; // hauteur estimée par satellite, trop basse pour un monument
+    if (!b.part && !b.plain && b.height > 0 && b.height < 2.2) b.height = 0;
     let fl = b.floors, style, col, roof = b.roof, fh;
     if (!fl && !b.height) {
       let f = 0, n = 0; near(b, q => { f += q.f; n += q.n; });
@@ -120,7 +126,8 @@ export function prepare(list, cc, lat, lon = 0) {
     }
     const est = fl || b.height / 3.2;
     // style
-    if (small) style = /garage|garages|shed|hangar/.test(c) ? S.BLANK : S.RENDER;
+    if (b.plain) style = S.BLANK;
+    else if (small) style = /garage|garages|shed|hangar/.test(c) ? S.BLANK : S.RENDER;
     else if (big) style = S.METAL;
     else if (church || b.mon && est < 12) style = S.STONE;
     else if (b.mat === 'glass' || est > 18 && (NAM.has(cc) ? s < 0.55 : s < 0.35)) style = S.GLASS;
@@ -130,6 +137,8 @@ export function prepare(list, cc, lat, lon = 0) {
     else if (west && !office && est < 7) style = s < .5 || home ? S.SIDING : S.RENDER;
     else if (NAM.has(cc)) style = home || (!c && att < 0.15 && b.A < 300) ? S.SIDING : office && s < 0.35 ? S.GLASS : S.BRICK;
     else if (BRICKS.has(cc)) style = office && est > 4 && s < 0.4 ? S.GLASS : civic ? S.STONE : S.BRICK;
+    else if (old && est >= 2.5 && est < 9) style = s < .72 ? S.HAUSS : s < .88 ? S.CLASSIC : s < .96 ? S.STONE : S.BALCONY;
+    else if (coeur && !civic && est >= 2.4 && est <= 7.4) style = s < .74 ? S.CLASSIC : s < .92 ? S.STONE : S.BALCONY;
     else if (home) style = att > 0.25 ? S.CLASSIC : S.HOUSE;
     else if (civic) style = att > 0.1 || s < 0.4 ? S.STONE : S.RENDER;
     else if (office && att < 0.15) style = est > 3 && s < 0.6 ? S.GLASS : S.RENDER;
@@ -163,7 +172,7 @@ export function prepare(list, cc, lat, lon = 0) {
     if (b.roofMat === 'copper') b.rcol = [106, 158, 140];
     // couleur de façade
     col = rgb(b.col) || (b.mat === 'brick' ? pick(PAL.brick, s2) : b.mat === 'concrete' ? pick(PAL.concrete, s2) : null) || pick(
-      style === S.HAUSS || style === S.STONE ? PAL.stone : style === S.BRICK ? (NAM.has(cc) ? PAL.brickNY : PAL.brick) : style === S.GLASS ? PAL.glass : style === S.METAL ? PAL.metal : style === S.SIDING ? PAL.siding
+      style === S.HAUSS || style === S.STONE || old ? PAL.stone : style === S.BRICK ? (NAM.has(cc) ? PAL.brickNY : PAL.brick) : style === S.GLASS ? PAL.glass : style === S.METAL ? PAL.metal : style === S.SIDING ? PAL.siding
         : style === S.PANEL ? PAL.concrete : west && style === S.RENDER ? (s < .75 ? PAL.pastel : PAL.warm) : style === S.ASIA ? PAL.asia : WARM.has(cc) ? PAL.warm : ['DE', 'AT', 'CZ', 'PL', 'HU', 'SK', 'CH', 'SE', 'NO', 'FI', 'RU', 'UA', 'EE', 'LV', 'LT'].includes(cc) ? PAL.pastel
           : style === S.CLASSIC || style === S.HOUSE ? PAL.cream : PAL.modern, s2);
     const j = (hash(b.cx, b.cz, 9) - 0.5) * 14; b.col3 = punch(col, j);
@@ -201,16 +210,18 @@ const cutHalf = (r, nx, nz, c) => {           // garde nx*x+nz*z >= c
   }
   return o;
 };
-export function inset(r, d) {                 // rentre un anneau d'aire positive de d mètres
+export function inset(r, d) {                 // rentre un anneau d'aire positive de d mètres ; les petits côtés qui disparaissent se referment en un point
   const n = r.length, o = [];
   for (let i = 0; i < n; i++) {
     const a = r[(i + n - 1) % n], b = r[i], c = r[(i + 1) % n];
     let x1 = b[0] - a[0], z1 = b[1] - a[1], x2 = c[0] - b[0], z2 = c[1] - b[1]; const l1 = Math.hypot(x1, z1), l2 = Math.hypot(x2, z2); x1 /= l1; z1 /= l1; x2 /= l2; z2 /= l2;
     let mx = -z1 - z2, mz = x1 + x2; const m = Math.hypot(mx, mz); if (m < 0.3) return null; mx /= m; mz /= m;
-    const k = d / Math.max(0.3, mx * -z1 + mz * x1); if (k > d * 3) return null;
+    const k = Math.min(d * 2.6, d / Math.max(0.3, mx * -z1 + mz * x1));
     o.push([b[0] + mx * k, b[1] + mz * k]);
   }
-  for (let i = 0; i < n; i++) { const a = r[i], b = r[(i + 1) % n], c = o[i], e = o[(i + 1) % n]; if ((b[0] - a[0]) * (e[0] - c[0]) + (b[1] - a[1]) * (e[1] - c[1]) <= 0.02) return null; }
+  const back = i => { const a = r[i], b = r[(i + 1) % n], c = o[i], e = o[(i + 1) % n]; return (b[0] - a[0]) * (e[0] - c[0]) + (b[1] - a[1]) * (e[1] - c[1]); };
+  let shut = 0; for (let i = 0; i < n; i++) if (back(i) <= 0.02) { const a = r[i], b = r[(i + 1) % n], c = o[i], e = o[(i + 1) % n]; if (++shut > n - 4 || Math.hypot(b[0] - a[0], b[1] - a[1]) > d * 2) return null; o[i] = o[(i + 1) % n] = [(c[0] + e[0]) / 2, (c[1] + e[1]) / 2]; }
+  if (shut) { for (let i = 0; i < n; i++) if (back(i) < -0.02 || !inside(r, o[i][0], o[i][1])) return null; }
   const A = area(o); return A > 1 && A < area(r) ? o : null;
 }
 
@@ -225,7 +236,8 @@ export function buildBuildings(list, dem, lod, shops) {
     let type = b.roof, rh = b.rh, ins = null, flat = 0;
     if (type === 'gabled' && (b.rect < 0.74 || b.holes.length) || type === 'hipped' && (b.rect < 0.8 || b.holes.length || hl < hw * 1.02 && b.rect < 0.8)) type = 'inset';
     if (type === 'mansard') { ins = inset(r, 1.3) || inset(r, 0.7); if (!ins) type = 'flat'; }
-    if (type === 'inset') { for (const d of [3.4, 2.4, 1.5]) if ((ins = inset(r, d))) { rh = Math.min(rh, d * (b.rk === RK.TILE ? 0.55 : 0.85)); break; } if (!ins) type = 'flat'; }
+    const comble = b.rk === RK.SLATE && !b.part && !b.church && !b.mon && b.fl >= 3 && (b.style === S.CLASSIC || b.style === S.STONE || b.style === S.HAUSS); // immeubles anciens sous ardoise : grands combles raides, lucarnes, souches de brique
+    if (type === 'inset') { for (const d of comble ? [4.2, 3.2, 2.2, 1.5] : [3.4, 2.4, 1.5]) if ((ins = inset(r, d))) { rh = comble ? Math.min(d * 1.2, 4.6) : Math.min(rh, d * (b.rk === RK.TILE ? 0.55 : 0.85)); break; } if (!ins) type = 'flat'; }
     if ((type === 'pyramidal' || type === 'dome') && b.rect < 0.55) type = 'flat';
     if (!['flat', 'gabled', 'hipped', 'pyramidal', 'dome', 'skillion', 'mansard', 'inset'].includes(type)) type = 'flat';
     if (type === 'flat') flat = lod || b.part ? 0 : 0.45;
@@ -309,7 +321,7 @@ export function buildBuildings(list, dem, lod, shops) {
       strip(r, ins, eave, eave + rh);
       const in2 = type === 'mansard' && !b.holes.length ? inset(ins, 2.2) : null;
       if (in2) { strip(ins, in2, eave + rh, eave + rh + 0.55); face(in2, () => eave + rh + 0.55, [0, 1, 0], FL); } else face(ins, () => eave + rh, [0, 1, 0], FL, b.holes);
-      if (type === 'mansard' && !lod) dormers(b, r, ins, eave, rh);
+      if ((type === 'mansard' || comble && rh > 2.5) && !lod) dormers(b, r, ins, eave, rh);
     } else if (type === 'pyramidal' || type === 'dome') {
       const steps = type === 'dome' ? 7 : 1; let prev = r, py = eave;
       for (let k = 1; k <= steps; k++) {
@@ -329,12 +341,12 @@ export function buildBuildings(list, dem, lod, shops) {
     }
     if (!lod && b.A > 45 && !b.small) {
       if (b.rk === RK.SLATE || b.rk === RK.TILE || b.rk === RK.ZINC || b.rk === RK.SHINGLE) {
-        if (b.style !== S.METAL && b.style !== S.STONE && type !== 'flat') {
-          const nC = b.style === S.HAUSS ? 3 : s < 0.25 && !b.att ? 1 : 2;
+        if (b.style !== S.METAL && (b.style !== S.STONE || comble) && type !== 'flat') {
+          const nC = b.style === S.HAUSS || comble ? 3 : s < 0.25 && !b.att ? 1 : 2;
           for (let k = 0; k < nC; k++) {
-            const u = k === 0 ? a0 + 0.5 : k === 1 ? a1 - 0.5 : uc, v = vc + (b.style === S.HAUSS ? (k - 1) * hw * 0.5 : (hash(b.cx, k) - 0.5) * hw * 0.5), x = ux * u + vx * v, z = uz * u + vz * v;
+            const m = comble && type === 'inset' ? 4 : .5, u = k === 0 ? a0 + m : k === 1 ? a1 - m : uc, v = vc + (b.style === S.HAUSS || comble ? (k - 1) * hw * 0.5 : (hash(b.cx, k) - 0.5) * hw * 0.5), x = ux * u + vx * v, z = uz * u + vz * v;
             if (!inside(r, x, z)) continue; const y = eave + rh;
-            box(roof, x, z, ux, uz, 0.3, b.style === S.HAUSS ? 1.1 : 0.45, eave, y + (type === 'gabled' ? 0.9 : 1.3), [RK.BRICK, 0, 0, 0], b.style === S.HAUSS ? [168, 130, 104] : pick([[150, 96, 76], [196, 184, 164], [170, 140, 118]], s));
+            box(roof, x, z, ux, uz, comble ? .42 : 0.3, comble ? 1.5 : b.style === S.HAUSS ? 1.1 : 0.45, eave, y + (comble ? 1.9 : type === 'gabled' ? 0.9 : 1.3), [RK.BRICK, 0, 0, 0], comble ? pick([[178, 98, 72], [168, 104, 82], [186, 112, 84]], s) : b.style === S.HAUSS ? [168, 130, 104] : pick([[150, 96, 76], [196, 184, 164], [170, 140, 118]], s));
           }
         }
       } else if (b.A > 140 && type === 'flat') { // locaux techniques sur toits-terrasses

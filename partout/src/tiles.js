@@ -137,12 +137,30 @@ export function parseBuildings(src, layers, z, x, y) {
         out.push({ ring: r, holes: holes.map(h => simplify(h)).filter(h => Math.abs(area(h)) > 4), A, cx, cz, bb: [x0, z0, x1, z1], part: isPart,
           cls: p.class || '', sub: p.subtype || '', height: num(p.height), floors: num(p.num_floors), minH: num(p.min_height) || num(p.min_floor) * 3.1,
           roof: p.roof_shape || '', roofH: num(p.roof_height), roofMat: p.roof_material || '', roofCol: p.roof_color || '', roofDir: p.roof_direction, across: p.roof_orientation === 'across',
-          col: p.facade_color || '', mat: p.facade_material || '', name: p['@name'] || '', seed: hash(cx * 7, cz * 7) });
+          col: p.facade_color || '', mat: p.facade_material || '', name: p['@name'] || '', ml: !!p['@geometry_source'] && !/OpenStreetMap|Esri/.test(p['@geometry_source']), seed: hash(cx * 7, cz * 7) });
       }
     }
   };
   add(layers.building, false); add(parts, true);
-  return out;
+  return unghost(out);
+}
+
+// Certains bâtiments ne viennent pas de la carte mais d'une détection automatique sur photo aérienne : camions, tentes, sculptures.
+// Là où le quartier a été dessiné à la main, une petite détection isolée n'est donc pas un bâtiment.
+function unghost(list) {
+  if (!list.some(b => b.ml)) return list;
+  const N = 120, g = new Map(), k = (x, z) => Math.floor(x / N) + ',' + Math.floor(z / N);
+  for (const b of list) { const c = k(b.cx, b.cz); g.get(c)?.push(b) || g.set(c, [b]); }
+  return list.filter(b => {
+    if (b.ml && b.height > 0 && b.height < 2.4) return false; // plus bas qu'une porte
+    if (!b.ml || b.cls || b.name || b.floors || b.A > 200) return true;
+    let osm = 0, n = 0;
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const q of g.get(k(b.cx + i * N, b.cz + j * N)) || []) {
+      if (q === b) continue; n++; if (!q.ml) osm++;
+      if (!q.ml && q.bb[0] < b.bb[2] + 2.5 && q.bb[2] > b.bb[0] - 2.5 && q.bb[1] < b.bb[3] + 2.5 && q.bb[3] > b.bb[1] - 2.5) return true;
+    }
+    return n < 12 || osm < n * .85;
+  });
 }
 
 export function clipRect(r, x0, z0, x1, z1) {
@@ -238,5 +256,18 @@ export function landmarks(src, layers, z, x, y, list) {
     const f = L.feature(i), p = f.properties; if (p.confidence < .72) continue; const cat = (J(p.taxonomy)?.primary || '') + ' ' + (p.basic_category || ''), n = p['@name'] || '', t = LM.find(l => l[1].test(cat) && l[2].test(n)); if (!t) continue;
     const [X, Z] = src.geom(f, z, x, y)[0][0]; let b = null, bd = t[0] === 'church' ? .5 : 14; for (const q of list) { if (q.cls || q.part || q.A < t[3] || X < q.bb[0] - 14 || X > q.bb[2] + 14 || Z < q.bb[1] - 14 || Z > q.bb[3] + 14) continue; let d = 14; if (inside(q.ring, X, Z)) d = 0; else for (let k = 0; k < q.ring.length; k++) { const a = q.ring[k], c = q.ring[(k + 1) % q.ring.length], ex = c[0] - a[0], ez = c[1] - a[1], u = Math.max(0, Math.min(1, ((X - a[0]) * ex + (Z - a[1]) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(a[0] + ex * u - X, a[1] + ez * u - Z)); } if (d < bd) { bd = d; b = q; } }
     if (b) { b.cls = t[0]; b.name ||= n; b.mon = 1; }
+  }
+}
+
+// Colonnes commémoratives : l'emprise n'est qu'un petit carré très haut → socle, fût rond, chapiteau, sommet
+export function columnize(list) {
+  // l'enveloppe d'une colonne déjà décrite morceau par morceau cacherait ses propres morceaux
+  const disc = (b, r, n = 10) => Array.from({ length: n }, (_, k) => [b.cx + Math.cos(k / n * 6.2832) * r, b.cz + Math.sin(k / n * 6.2832) * r]);
+  for (let i = list.length - 1; i >= 0; i--) { const b = list[i]; if (b.A > 120 || b.minH > 0 || b.height < 15 || b.height / Math.sqrt(b.A) < 3) continue; const near = list.filter(q => q !== b && q.part && Math.hypot(q.cx - b.cx, q.cz - b.cz) < Math.sqrt(b.A) * .5); if (!near.some(q => q.A < b.A * .6 && q.height > b.height * .8 && !q.minH)) continue; list.splice(i, 1); for (const q of near) { q.plain = 1; if (q.A < 16) { q.ring = disc(q, Math.sqrt(q.A / 3.05)); q.A = Math.abs(area(q.ring)); } } }
+  for (let i = list.length - 1; i >= 0; i--) {
+    const b = list[i], S = Math.sqrt(b.A); if (b.part || b.floors || b.height < 15 || b.A > 95 || b.A < 5 || b.height / S < 3.2 || /church|tower|apart|resid|office/.test(b.cls) || /ob[eé]lis/i.test(b.name)) continue;
+    const [p, q] = b.ring, l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / l, uz = (q[1] - p[1]) / l, H = b.height, sq = r => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [b.cx + (ux * u - uz * v) * r, b.cz + (uz * u + ux * v) * r]), ro = (r, n = 10) => Array.from({ length: n }, (_, k) => [b.cx + Math.cos(k / n * 6.2832) * r, b.cz + Math.sin(k / n * 6.2832) * r]);
+    const mk = (ring, minH, height, roof = 'flat', roofH = 0) => ({ ...b, ring, holes: [], A: Math.abs(area(ring)), bb: [b.cx - S, b.cz - S, b.cx + S, b.cz + S], part: minH > 0, plain: 1, minH, height, roof, roofH }), hs = S * .5;
+    list.splice(i, 1, mk(sq(hs), 0, H * .05), mk(sq(hs * .78), H * .05, H * .15), mk(sq(hs * .9), H * .15, H * .17), mk(ro(hs * .52), H * .17, H * .87), mk(sq(hs * .7), H * .87, H * .9), mk(ro(hs * .3, 6), H * .9, H, 'pyramidal', H * .05));
   }
 }

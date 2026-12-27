@@ -53,3 +53,5 @@ nav button,nav a{border:0;border-radius:5px;background:rgba(15,22,38,.72);color:
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(hover:none){body:not(.menu) #credit{left:calc(50% + 54px);right:auto;bottom:4px;font-size:10px;text-align:left;max-width:26vw}.on:not(.menu) #credit summary{margin:0;padding:6px 8px}}
+/* menu sur téléphone : les sources restent repliées, sinon elles recouvrent les boutons */
+@media(max-width:700px),(max-height:480px){.menu #credit{max-width:none;right:8px;bottom:4px}.menu #credit summary,.on.menu #credit summary{display:block;margin-left:auto;width:max-content;padding:6px 8px}.menu #credit[open]{left:8px;padding:8px;background:rgba(16,18,26,.94);border-radius:6px}}

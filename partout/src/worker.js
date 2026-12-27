@@ -1,7 +1,7 @@
 // Fabrique du monde : tourne hors du fil principal, renvoie des maillages prêts à afficher.
 import { Frame, hash, clamp } from './geo.js';
 import { Dem, demZoom } from './dem.js';
-import { TileSource, parseRoads, parseBuildings, parseBase, parsePlaces, landmarks, countryOf, area } from './tiles.js';
+import { TileSource, parseRoads, parseBuildings, parseBase, parsePlaces, landmarks, columnize, countryOf, area } from './tiles.js';
 import { prepare, buildBuildings, inside, segDist, EdgeGrid, S } from './buildings.js';
 import { prepareRoads, buildGround, K, leftHand, resample, off, fromC, lenOf, union } from './roads.js';
 import { Imagery } from './imagery.js';
@@ -17,7 +17,7 @@ function cityTile(tx, ty) {
     const [bt, tt, base, at, pl] = await Promise.all([src.raw('buildings', 14, tx, ty), src.raw('transportation', 14, tx, ty), baseTile(13, tx >> 1, ty >> 1), src.raw('addresses', 14, tx, ty), src.raw('places', 14, tx, ty)]);
     const s = F.tileSize(14), [ox, oz] = F.tileOrigin(14, tx, ty); await dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200);
     let c = countryOf(at); if (!c) c = countryOf(null, pl); cc = c || cc;
-    const list = parseBuildings(src, bt, 14, tx, ty); landmarks(src, pl, 14, tx, ty, list); const grid = prepare(list, cc, F.lat, F.lon), roads = parseRoads(src, tt, 14, tx, ty), net = prepareRoads(roads, grid, dem, cc);
+    const list = parseBuildings(src, bt, 14, tx, ty); landmarks(src, pl, 14, tx, ty, list); columnize(list); const grid = prepare(list, cc, F.lat, F.lon), roads = parseRoads(src, tt, 14, tx, ty), net = prepareRoads(roads, grid, dem, cc);
     const J = [], L = tt.connector; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), n = net.node.get(f.properties.id); if (n && n.n >= 3) { const q = src.geom(f, 14, tx, ty)[0][0]; J.push([q[0], q[1], n.w]); } }
     return { tx, ty, ox, oz, s, base, list, grid, roads, net, J, cc, shops: null };
   });
