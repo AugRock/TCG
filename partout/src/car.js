@@ -24,7 +24,8 @@ export class Car {
     this.body.add(V); const wg = wheel(B.r), wm = plain({ vertexColors: true, roughness: .7, metalness: .1, flatShading: true }, 'cwheel'); this.wheels = []; for (const [i, a] of B.ax.entries()) for (const s of [-1, 1]) { const p = new THREE.Group(), m = new THREE.Mesh(wg, wm); m.castShadow = true; p.add(m); p.position.set(a, B.r, s * (B.W / 2 - .115)); p.userData = { a, s, f: i === 0, m }; this.wheels.push(p); this.g.add(p); }
   }
   color(c) { this.mt.paint.color.set(c); }
-  place(x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vy = this.r = this.vyY = this.sx = 0; this.y = this.w.ground(x, z)[0]; this.g.position.set(x, this.y, z); }
+  pose() { this.posee = this.w.cellAt(this.x, this.z)?.lod === 0; this.y = this.w.ground(this.x, this.z, this.pont === false ? this.w.dem.h(this.x, this.z) : 1e9)[0]; } // sur le tablier d'un pont, ou dessous si la rue passe dessous
+  place(x, z, yaw, pont = this.pont) { this.pont = pont; this.x = x; this.z = z; this.yaw = yaw; this.vx = this.vy = this.r = this.vyY = this.sx = 0; this.pose(); this.g.position.set(x, this.y, z); }
   get speed() { return this.vx * 3.6; }
   step(dt, inp) {
     const S = this.spec, B = this.B, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), fx = cy, fz = -sy, rx = sy, rz = cy, v = Math.abs(this.vx), Lf = B.ax[0], Lr = -B.ax[1], Lw = Lf + Lr;

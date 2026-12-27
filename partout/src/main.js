@@ -65,10 +65,10 @@ function spawn(x = 0, z = 0) {
       } }
   }
   const b = best; if (!b || b.d > 1500 && !x) return; spawned = true; const o = (b.r.oneway ? (b.r.w > 9 ? b.r.w / 2 - b.r.w / Math.round(b.r.w / 3.4) * 1.5 : 0) : Math.min(b.r.w / 4, 2.4)) * (LH.has(b.cc) ? -1 : 1);
-  depart(b.x - b.tz * o, b.z + b.tx * o, Math.atan2(-b.tz, b.tx));
+  depart(b.x - b.tz * o, b.z + b.tx * o, Math.atan2(-b.tz, b.tx), b.r.pont);
 }
 // Pose la voiture en faisant place nette : rien de garé ni en circulation sur l'emplacement
-function depart(x, z, yaw) { W.clear(x, z); traffic.away(x, z); car.place(x, z, yaw); camInit = true; }
+function depart(x, z, yaw, pont) { W.clear(x, z); traffic.away(x, z); car.place(x, z, yaw, pont); camInit = true; }
 const petit = () => matchMedia('(max-width:700px),(max-height:480px)').matches;
 function credits() { const a = providersAt(S.place.lat, S.place.lon)[0]; $('credit').open = (!S.mode || S.mode === 'menu') && !petit(); $('credit').lastElementChild.textContent = `© contributeurs OpenStreetMap, Overture Maps · relief : ${W.dem.fr ? 'IGN, ' : ''}Terrain Tiles (AWS)${a && W.ortho ? ' · couleurs du sol : ' + a.name : ''}${street.n ? ' · façades redessinées d’après les photos Panoramax (Licence Ouverte 2.0, CC BY-SA 4.0)' : ''}`; }
 
@@ -132,7 +132,7 @@ function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(.1, (now - prev) / 1e3 || .016); prev = now; if (!W || document.hidden && !S.force) return; T += dt; fps = lerp(fps, 1 / dt, .05);
   const ready = spawned && W.cellAt(car.x, car.z)?.lod === 0; if (S.mode === 'drive') read(); else Object.assign(inp, { steer: 0, thr: 0, brk: 1, hand: 1 });
   if (ready && S.mode === 'drive') cap(dt);
-  if (ready) { acc += dt; let n = 0; while (acc > 1 / 120 && n++ < 14) { car.step(1 / 120, inp); acc -= 1 / 120; } } else if (spawned) { car.y = W.ground(car.x, car.z)[0]; }
+  if (ready) { if (!car.posee) car.pose(); acc += dt; let n = 0; while (acc > 1 / 120 && n++ < 14) { car.step(1 / 120, inp); acc -= 1 / 120; } } else if (spawned) car.pose();
   if (now - lastUp > 220) { lastUp = now; W.update(car.x, car.z, Math.cos(car.yaw), -Math.sin(car.yaw)); progress(now); }
   if (ready) { street.sweep(car.x, car.z); street.update(car.x, car.z); }
   if (ready) traffic.update(dt, car, E.cam.position); car.view(dt, T); if (!S.freeze) camera(dt); const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw); if (!S.lazy) E.frame(T, dt, car.g.position, new THREE.Vector3(cy * car.vx, 0, -sy * car.vx)); sound.set(car, E.wx, S.mode !== 'drive'); if (S.mode === 'drive') hud(now);

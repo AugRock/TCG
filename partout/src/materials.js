@@ -30,6 +30,8 @@ export const carMaterial = () => patch(new THREE.MeshStandardMaterial({ vertexCo
 // uniformes propres à chaque morceau de ville (masque du sol)
 // (three.js ne renvoie pas ces valeurs entre deux objets de même matériau : chaque morceau a donc sa copie, le programme GPU reste partagé)
 export const chunkMat = (m, uniforms) => patch(m.clone(), { ...m.opt, uniforms: { ...m.opt.uniforms, ...uniforms } });
+// petites vagues, les mêmes pour l'eau proche et lointaine
+const ONDE = k => `{vec2 p=vW.xz;float t=uTime;vec2 a=texture2D(uNoise,p*.031+t*.008).rg+texture2D(uNoise,p*.017-t*.006).gb-1.;vec2 b=texture2D(uNoise,p*.13+vec2(t*.03,-t*.02)).rg-.5;float k=1./(1.+length(vViewPosition)*.006);vec3 Nw=normalize(vec3((a.x*.16+b.x*.13)*k,1.,(a.y*.16+b.y*.13)*k));normal=normalize(mix(normal,(viewMatrix*vec4(Nw,0.)).xyz,${k}));}`;
 const chunkU = () => ({ uMask: { value: null }, uBox: { value: new THREE.Vector4() } });
 const WP = { vhead: 'varying vec3 vW;\n', v: { worldpos_vertex: '#if !defined(USE_ENVMAP)&&!defined(DISTANCE)&&!defined(USE_SHADOWMAP)\nvec4 worldPosition=modelMatrix*vec4(transformed,1.);\n#endif\nvW=(modelMatrix*vec4(transformed,1.)).xyz;' } };
 
@@ -97,8 +99,8 @@ export function makeMaterials(q) {
     f: {
       map_fragment: `vec3 c=vT;gW=smoothstep(.35,.65,texture2D(uWat,vU).r);mk=vec4(0.);float cam=length(vViewPosition);if(uCity>.5){mk=texture2D(uMask,(vW.xz-uBox.xy)*uBox.z);if(mk.r>.5)discard;gW=0.;}
         float nr=1.-smoothstep(40.,260.,cam),gr=smoothstep(.0,.03,c.g-max(c.r,c.b)*.97);c*=1.+(facet(vW.xz,3.4)-.5)*.17*nr;if(uCity>.5)c=mix(c,vec3(.36,.325,.265)*(.94+.12*facet(vW.xz,4.)),clamp(mk.a*1.5-gr*.35,0.,1.)*.92);
-        gR=1.;c*=1.-mk.b*.4;c=mix(c,vec3(.035,.115,.15),gW);gR=mix(gR,.12,gW);c*=mix(1.,.72,uWet*(1.-gW));vec3 fn=normalize(cross(dFdx(vW),dFdy(vW)));float mac=texture2D(uNoise,vW.xz*.013).r,sl=max(uSnow,smoothstep(uSnowL-200.,uSnowL+200.,vW.y+mac*160.-80.)*mix(.3,1.,smoothstep(.55,.85,abs(fn.y)+.12)));c=mix(c,vec3(.80,.85,.91),step(.42,sl*.8+facet(vW.xz,4.6)*.25)*step(.05,sl)*(1.-gW));diffuseColor.rgb=c;`,
-      roughnessmap_fragment: 'roughnessFactor=gR;',
+        gR=1.;c*=1.-mk.b*.4;c=mix(c,vec3(.0203,.0762,.0976),gW);gR=mix(gR,.16,gW);c*=mix(1.,.72,uWet*(1.-gW));vec3 fn=normalize(cross(dFdx(vW),dFdy(vW)));float mac=texture2D(uNoise,vW.xz*.013).r,sl=max(uSnow,smoothstep(uSnowL-200.,uSnowL+200.,vW.y+mac*160.-80.)*mix(.3,1.,smoothstep(.55,.85,abs(fn.y)+.12)));c=mix(c,vec3(.80,.85,.91),step(.42,sl*.8+facet(vW.xz,4.6)*.25)*step(.05,sl)*(1.-gW));diffuseColor.rgb=c;`,
+      roughnessmap_fragment: 'roughnessFactor=gR;', normal_fragment_maps: ONDE('gW'),
       emissivemap_fragment: 'totalEmissiveRadiance+=diffuseColor.rgb*uLampC*(uCity>.5?mk.g*1.5:0.)*uNight;',
       aomap_fragment: 'reflectedLight.indirectDiffuse*=1.-mk.b*.6;reflectedLight.directSpecular=mix(reflectedLight.directSpecular,min(reflectedLight.directSpecular*.25,vec3(.8)),gW);reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,reflectedLight.indirectSpecular*.7/(1.+reflectedLight.indirectSpecular*1.5),gW);',
     },
@@ -147,8 +149,8 @@ export function makeMaterials(q) {
     f: { map_fragment: `float w=fwidth(vU.x);if(vK<.5){float b=abs(fract(vU.x*8.)-.5);bool s=b>.5-.1-w*3.||vU.y>.93||vU.y<.06;float cu=abs(length(vec2(fract(vU.x*4.)-.5,(vU.y-.5)*1.6))-.3);if(!s&&cu>.06+w)discard;}diffuseColor.rgb=mix(pow(vC,vec3(2.2)),vec3(.3,.28,.25),vK>.5?0.:.75*smoothstep(.03,.16,w))*(vK>.5?mix(.85,1.,step(.03,abs(fract(vU.x*.8)-.5))):1.);` },
   });
   // eau
-  M.water = patch(new THREE.MeshStandardMaterial({ color: 0x1a3036, roughness: .16, metalness: 0 }), {
-    key: 'water', ...WP, fhead: 'varying vec3 vW;', f: { normal_fragment_maps: `{vec2 p=vW.xz;float t=uTime;vec2 a=texture2D(uNoise,p*.031+t*.008).rg+texture2D(uNoise,p*.017-t*.006).gb-1.;vec2 b=texture2D(uNoise,p*.13+vec2(t*.03,-t*.02)).rg-.5;float k=1./(1.+length(vViewPosition)*.006);vec3 Nw=normalize(vec3((a.x*.16+b.x*.13)*k,1.,(a.y*.16+b.y*.13)*k));normal=normalize((viewMatrix*vec4(Nw,0.)).xyz);}`, aomap_fragment: 'reflectedLight.directSpecular=min(reflectedLight.directSpecular*.25,vec3(.8));reflectedLight.indirectSpecular=reflectedLight.indirectSpecular*.7/(1.+reflectedLight.indirectSpecular*1.5);' },
+  M.water = patch(new THREE.MeshStandardMaterial({ color: 0x274e58, roughness: .16, metalness: 0 }), {
+    key: 'water', ...WP, fhead: 'varying vec3 vW;', f: { normal_fragment_maps: ONDE('1.'), aomap_fragment: 'reflectedLight.directSpecular=min(reflectedLight.directSpecular*.25,vec3(.8));reflectedLight.indirectSpecular=reflectedLight.indirectSpecular*.7/(1.+reflectedLight.indirectSpecular*1.5);' },
   });
   // végétation : feuillages en facettes ; l'hiver ne laisse que les branches
   M.leaves = patch(new THREE.MeshStandardMaterial({ flatShading: true, roughness: .95 }), {

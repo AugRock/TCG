@@ -26,6 +26,8 @@ export class Dem {
     this.sc = this.n * 256 / frame.s;           // pixels par mètre
     // Hors d'Europe et des États-Unis la source est le radar SRTM, qui voit les toits : on retire ces bosses en ville.
     const { lat, lon } = frame, box = (a, b, c, d) => lat > a && lat < b && lon > c && lon < d; this.soft = zoom >= 12 && !box(35.5, 72, -25, 45) && !box(24, 50, -125, -66) && !box(50, 72, -170, -52);
+    // niveau de la mer, sauf là où des terres habitées sont plus basses (Pays-Bas, Caspienne, mer Morte, vallées salées)
+    this.mer = box(51.2, 53.7, 3.2, 7.4) || box(36, 48.5, 46, 55) || box(29.5, 33.3, 35, 36) || box(32.4, 37, -117.4, -115) || box(42, 43.5, 87.5, 91) ? -1e9 : 0;
     this.fr = zoom === 14; this.mn = new Map(); this.ck = new Map();
   }
   key(tx, ty) { return tx * 4194304 + ty; }
@@ -100,7 +102,7 @@ export class Dem {
       if (v === undefined) {
         v = 1e9;
         for (let a = -6; a <= 6; a += 1) for (let c = -6; c <= 6; c += 1) v = Math.min(v, this.raw(i * S + a, j * S + c));
-        this.wc.set(k, v);
+        v = Math.max(v, this.mer); this.wc.set(k, v); // la mer est à zéro, pas à la profondeur du fond
       }
       return v;
     };

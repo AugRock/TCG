@@ -2,7 +2,7 @@
 // passages piétons, ponts, rails, places pavées et pelouses.
 import { ClipperLib as CL, earcut } from '../vendor/data.js';
 import { hash, clamp } from './geo.js';
-import { segDist, EdgeGrid } from './buildings.js';
+import { segDist, EdgeGrid, inside } from './buildings.js';
 import { area } from './tiles.js';
 
 export const K = { ASPHALT: 0, PAVER: 1, SIDEWALK: 2, COBBLE: 3, GRAVEL: 4, GRASS: 5, KERB: 6, PAINT: 7, STEEL: 8, CONCRETE: 9, QUAY: 10, YELLOW: 11, ASPHALT2: 12 };
@@ -70,7 +70,20 @@ export function resample(pts, step) {
 }
 
 // Prépare le réseau d'une tuile : largeurs réelles entre façades, trottoirs, ponts, carrefours.
-export function prepareRoads(roads, grid, dem, cc) {
+// Hauteur minimale d'un tablier au-dessus d'un plan d'eau : plus la rive est loin, plus le pont est haut (Golden Gate ≈ 50 m, pont de ville ≈ 8 m).
+// Ne dépend que du lieu, donc deux tuiles voisines trouvent la même hauteur.
+export function tirant(water, dem, box) {
+  const P = []; for (const w of water) { const E = []; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const r of w.poly) for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; E.push(a[0], a[1], b[0], b[1]); x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); z0 = Math.min(z0, a[1]); z1 = Math.max(z1, a[1]); } P.push({ poly: w.poly, E, b: [x0, z0, x1, z1] }); }
+  const bord = (a, b, i) => { const k = i ? [box[1], box[3]] : [box[0], box[2]]; return Math.abs(a - b) < .5 && (a < k[0] + 1 || a > k[1] - 1); }; // arête due au découpage de la tuile
+  return (x, z) => { for (const p of P) { if (x < p.b[0] || x > p.b[2] || z < p.b[1] || z > p.b[3] || !inside(p.poly[0], x, z) || p.poly.slice(1).some(h => inside(h, x, z))) continue; let d = 700; for (let i = 0; i < p.E.length; i += 4) { const a = p.E; if (Math.min(a[i], a[i + 2]) - x > d || x - Math.max(a[i], a[i + 2]) > d || Math.min(a[i + 1], a[i + 3]) - z > d || z - Math.max(a[i + 1], a[i + 3]) > d) continue; if (bord(a[i], a[i + 2], 0) || bord(a[i + 1], a[i + 3], 1)) continue; d = Math.min(d, segDist(x, z, a[i], a[i + 1], a[i + 2], a[i + 3])[0]); } return dem.water(x, z) + 4 + Math.min(46, d * .08); } return -1e9; };
+}
+export function prepareRoads(roads, grid, dem, cc, eau = () => -1e9) {
+  // la carte oublie parfois le pont sur quelques mètres (pied des tours, bord de tuile) : on bouche s'il y a de l'eau dessous
+  for (const r of roads) if (r.fl.bridge.length) {
+    const L = lenOf(r.pts), eauA = t => { const c = cutLine(r.pts, Math.max(0, t - 1e-4), Math.min(1, t + 1e-4)); return !!c && eau(c[0][0], c[0][1]) > -1e8; }, I = r.fl.bridge.map(v => [v[0], v[1]]).sort((a, b) => a[0] - b[0]), O = [];
+    for (const v of I) { const p = O[O.length - 1], g = p ? (v[0] - p[1]) * L : 0; if (p && (g < 3 || g < 160 && eauA((p[1] + v[0]) / 2))) p[1] = Math.max(p[1], v[1]); else O.push(v); }
+    if (O[0][0] > 0 && O[0][0] * L < 80 && eauA(0)) O[0][0] = 0; const f = O[O.length - 1]; if (f[1] < 1 && (1 - f[1]) * L < 80 && eauA(1)) f[1] = 1; r.fl.bridge = O;
+  }
   const node = new Map(); // carrefours
   for (const r of roads) if (r.drive && r.sub !== 'driveway' && r.sub !== 'parking_aisle') r.con.forEach((c, i) => { let n = node.get(c); if (!n) node.set(c, n = { n: 0, w: 0 }); n.n += i === 0 || i === r.con.length - 1 ? 1 : 2; n.w = Math.max(n.w, r.w); });
   const surf = [], bridges = [], NA = cc === 'US' || cc === 'CA' || cc === 'AU', WMAX = { primary: [19, 16], secondary: [16, 14], tertiary: [11.5, 9.5], residential: NA ? [11, 10] : [8.6, 7.4], unclassified: NA ? [11, 10] : [8, 7], trunk: [20, 14] };
@@ -115,12 +128,13 @@ export function prepareRoads(roads, grid, dem, cc) {
   }
   // ponts : altitude interpolée entre les culées, continue d'un tronçon à l'autre
   const bn = new Map(), key = p => Math.round(p[0]) * 1048576 + Math.round(p[1]), anchored = new Set(); for (const s of surf) { anchored.add(key(s.pts[0])); anchored.add(key(s.pts[s.pts.length - 1])); }
-  for (const b of bridges) { b.L = lenOf(b.pts); for (const p of [b.pts[0], b.pts[b.pts.length - 1]]) { const k = key(p); let n = bn.get(k); if (!n) bn.set(k, n = { h: dem.h(p[0], p[1]), fix: anchored.has(k), l: [] }); n.l.push(b); } b.n0 = bn.get(key(b.pts[0])); b.n1 = bn.get(key(b.pts[b.pts.length - 1])); }
-  for (const n of bn.values()) if (n.l.length === 1) n.fix = true;
-  for (let it = 0; it < 60; it++) for (const n of bn.values()) if (!n.fix) { let s = 0, w = 0; for (const b of n.l) { const o = b.n0 === n ? b.n1 : b.n0, k = 1 / Math.max(1, b.L); s += o.h * k; w += k; } n.h = s / w; }
+  for (const b of bridges) { b.L = lenOf(b.pts); for (const p of [b.pts[0], b.pts[b.pts.length - 1]]) { const k = key(p); let n = bn.get(k); if (!n) bn.set(k, n = { h: dem.h(p[0], p[1]), m: eau(p[0], p[1]), fix: anchored.has(k), anc: anchored.has(k), l: [] }); n.l.push(b); } b.n0 = bn.get(key(b.pts[0])); b.n1 = bn.get(key(b.pts[b.pts.length - 1])); }
+  for (const n of bn.values()) { if (n.l.length === 1) n.fix = true; if (!n.anc) n.h = Math.max(n.h, n.m); }
+  for (let it = 0; it < 60; it++) for (const n of bn.values()) if (!n.fix) { let s = 0, w = 0; for (const b of n.l) { const o = b.n0 === n ? b.n1 : b.n0, k = 1 / Math.max(1, b.L); s += o.h * k; w += k; } n.h = Math.max(s / w, n.m); }
   for (const b of bridges) {
     const P = resample(b.pts, 6); let s = 0; b.prof = P.map((p, i) => { if (i) s += Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1]); return [p[0], p[1], 0, s]; }); let clear = -1e9;
     for (const p of b.prof) { p[2] = b.n0.h + (b.n1.h - b.n0.h) * p[3] / Math.max(1, s); const g = dem.h(p[0], p[1]); clear = Math.max(clear, p[2] - g); p[2] = Math.max(p[2], g); }
+    if (b.L > 40) { const Q = b.prof, m = Q.map(p => Math.min(eau(p[0], p[1]), Math.max(b.n0.h, p[2]) + .1 * p[3] + 1e-3, Math.max(b.n1.h, p[2]) + .1 * (s - p[3]) + 1e-3)); for (let i = 1; i < Q.length; i++) m[i] = Math.max(m[i], m[i - 1] - .07 * (Q[i][3] - Q[i - 1][3])); for (let i = Q.length - 2; i >= 0; i--) m[i] = Math.max(m[i], m[i + 1] - .07 * (Q[i + 1][3] - Q[i][3])); Q.forEach((p, i) => { const k = Math.min(b.n0.h + .1 * p[3], b.n1.h + .1 * (s - p[3])); p[2] = Math.max(p[2], Math.min(m[i], k)); clear = Math.max(clear, p[2] - dem.h(p[0], p[1])); }); }
     b.flat = clear < 1.2 && b.L < 45;      // petit pont : traité comme une route normale
   }
   for (const b of bridges) if (b.flat) surf.push({ r: b.r, pts: b.pts, a: b.a, b: b.b, w: b.w });
@@ -228,7 +242,7 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
       flat(-b.w / 2, b.w / 2, 0.02, top);
       for (const sg of [-1, 1]) { const o0 = sg * b.w / 2, o1 = sg * hw; flat(Math.min(o0, o1), Math.max(o0, o1), 0.17, walkway ? K.SIDEWALK : K.CONCRETE); wall(o0, 0, 0.17, -sg, K.KERB); wall(o1, -1.1, 0.95, sg, K.CONCRETE); wall(o1 - sg * 0.18, 0.17, 0.95, -sg, K.CONCRETE); flat(Math.min(o1, o1 - sg * .18), Math.max(o1, o1 - sg * .18), 0.95, K.CONCRETE); }
       const dn = [0, -1, 0]; G.quad(V(0, hw, -1.1, dn, K.CONCRETE), V(0, -hw, -1.1, dn, K.CONCRETE), V(1, -hw, -1.1, dn, K.CONCRETE), V(1, hw, -1.1, dn, K.CONCRETE));
-      const g = dem.h(a[0], a[1]); if (i && i % 5 === 0 && a[2] - g > 3) for (const o of b.w > 9 ? [-hw * .55, hw * .55] : [0]) { // piles
+      const g = dem.h(a[0], a[1]); const pas = a[2] - g > 25 ? 40 : a[2] - g > 12 ? 12 : 5; if (i && i % pas === 0 && a[2] - g > 3) for (const o of b.w > 9 ? [-hw * .55, hw * .55] : [0]) { // piles
         const px = a[0] + na[0] * o, pz = a[1] + na[1] * o, R = 0.8; for (let k = 0; k < 8; k++) { const t0 = k / 8 * 6.2832, t1 = (k + 1) / 8 * 6.2832, n = [Math.cos((t0 + t1) / 2), 0, Math.sin((t0 + t1) / 2)], vx = (t, y) => G.vert(px + Math.cos(t) * R, y, pz + Math.sin(t) * R, n, K.CONCRETE); G.quad(vx(t1, g - 4), vx(t0, g - 4), vx(t0, a[2] - 1), vx(t1, a[2] - 1)); }
       }
       if (r.drive && b.w > 5.4 && !r.oneway && i % 1 === 0) { const y = 0.035, w2 = 0.07, k = yel, mv = (t, o) => { const q = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t]; return M.vert(q[0] + na[0] * o, q[2] + y, q[1] + na[1] * o, U, k); }; M.quad(mv(0, -w2), mv(0, w2), mv(.5, w2), mv(.5, -w2)); }
