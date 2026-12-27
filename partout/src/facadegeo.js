@@ -153,7 +153,7 @@ export function dress(g, W, D, shops, cc) {
   function facade(d) {
     const sd = W.seed + (D.length > 1 ? Math.round(d.a * 7) : 0), rn = k => hash(sd, k, 23), wl = d.wall, Lw = lum(wl), L = d.b - d.a, a0 = d.a, b0 = d.b, rue = W.rue !== 0, lite = W.lite;
     if (W.st === 5) return rideau(d, rn); if (W.st === 23) return nef(d, rn);
-    const T = d.T || WIN[W.st] || WIN[1]; let k = T.m; if (W.st === 18 && wl[0] > wl[1] * 1.28) k = MAT.BRIQUE; else if ((k === MAT.CREPI || k === MAT.TAILLE) && wl[0] - wl[2] > 60 && Lw < 152) k = MAT.BRIQUE; else if (k === MAT.CREPI && W.st === 1 && rn(31) < .22 && Lw > 150) k = MAT.TAILLE;
+    const T = d.T || WIN[W.st] || WIN[1]; let k = T.m; if (W.st === 18 && wl[0] > wl[1] * 1.28) k = MAT.BRIQUE; else if (k === MAT.CREPI && W.st === 1 && rn(31) < .22 && Lw > 150) k = MAT.TAILLE;
     const trim = T.blanc ? WHITE : k === MAT.BRIQUE || k === MAT.BANDES ? hex('#efe5d2') : k === MAT.MOELLON ? mixc(wl, hex('#d9cfbd'), .7) : T.pans ? BEAM : k === MAT.BOIS || k === MAT.FAIENCE ? WHITE : k === MAT.TAILLE ? mixc(wl, WHITE, .38) : Lw > 178 && rn(6) < .6 ? mixc(wl, hex('#b39c7e'), .42) : mixc(wl, WHITE, .72);
     const pal = SHUT[cc] || SHUT[''], shutc = d.shc || pal[Math.floor(rn(5) * .999 * pal.length)], fr0 = rn(7), frame = T.frame === 'd' ? (fr0 < .6 ? DARK : WHITE) : T.frame === 'm' ? hex('#b9c0c2') : fr0 < .16 ? mixc(shutc, [30, 30, 30], .35) : WHITE, porteC = PORTE[Math.floor(rn(10) * .999 * PORTE.length)], pierre = k === MAT.TAILLE ? mixc(wl, [140, 126, 108], .18) : hex('#b9ab94').map((v, i) => v * .6 + wl[i] * .4);
     // étages

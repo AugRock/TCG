@@ -91,8 +91,8 @@ export class World {
       const cg = new EdgeGrid(16); for (let i = 0; i < d.edges.length; i += 4) cg.add(d.edges[i], d.edges[i + 1], d.edges[i + 2], d.edges[i + 3], 0);
       for (let i = 0; i < d.trees.length; i += 7) if (d.trees[i + 4] % 4 < 3) { const x = d.trees[i], z = d.trees[i + 2], r = .22; cg.add(x - r, z - r, x + r, z - r, 1); cg.add(x + r, z - r, x + r, z + r, 1); cg.add(x + r, z + r, x - r, z + r, 1); cg.add(x - r, z + r, x - r, z - r, 1); }
       for (let i = 0; i < d.cars.length; i += 5) { const x = d.cars[i], z = d.cars[i + 2], a = d.cars[i + 3], cx = Math.cos(a), cz = -Math.sin(a), P = [[-2.1, -.85], [2.1, -.85], [2.1, .85], [-2.1, .85]].map(([u, v]) => [x + cx * u - cz * v, z + cz * u + cx * v]); for (let k = 0; k < 4; k++) cg.add(P[k][0], P[k][1], P[(k + 1) % 4][0], P[(k + 1) % 4][1], 2); }
-      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
-    } else c.next = { col: null, surf: null, decks: null, fac: null };
+      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, walks: d.walks, sits: d.sits, wk: null, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
+    } else c.next = { col: null, surf: null, decks: null, fac: null, walks: null, sits: null, wk: null };
     this.plant(G, d, lod);
     if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; Object.assign(c, c.next); if (lod) c.lamps = null;
     G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); G.updateMatrixWorld(true); this.root.add(G); this.link();

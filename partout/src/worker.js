@@ -164,6 +164,29 @@ async function cityChunk({ x, y, lod }) {
     else { const k = { bench: 'bench', waste_basket: 'bin', bollard: 'bollard', fire_hydrant: 'hydrant', catenary_mast: 'mast', recycling: 'recycling', post_box: 'postbox', power_pole: 'pole', utility_pole: 'pole', power_tower: 'pylon', bicycle_parking: 'bikes', street_cabinet: 'cabinet' }[p.t]; if (k && at(p.x, p.z) !== 5 && (k === 'mast' || at(p.x, p.z) !== 3)) prop(k, p.x, p.z, rot, dy); }
   }
   for (const q of g.dr) if (q.r.sl && q.r.sub !== 'driveway') g.walk(q.pts, 27, (X, Z, tx, tz) => { const sg = hash(X, Z) < .5 ? 1 : -1, k = q.w / 2 + .6, px = X - tz * k * sg, pz = Z + tx * k * sg; if (!inB(px, pz) || at(px, pz) === 5 || g.blocked(X, Z, 3)) return; let ok = true; lampG.near(px, pz, 19, e => { if (Math.hypot(e[0] - px, e[1] - pz) < 19) ok = false; }); if (ok) lamp(px, pz); });
+  // terrasses devant les cafés et restaurants, bacs à plantes, et chaises occupées
+  const sits = [], sol = (X, Z) => { const k = at(X, Z); return k === 2 || k === 6; }; let nt = 0;
+  for (const b of list) { const m = shops.get(b); if (m) for (const [ei, l] of m) {
+    const a = b.ring[ei], q = b.ring[(ei + 1) % b.ring.length], L = Math.hypot(q[0] - a[0], q[1] - a[1]), tx = (q[0] - a[0]) / L, tz = (q[1] - a[1]) / L, nx = tz, nz = -tx, rot = Math.atan2(-tz, tx), W = L / l.length, tri = l.slice().sort((p, r) => p.u - r.u);
+    tri.forEach((o, i) => {
+      const u0 = W * i, manger = /restaurant|cafe|coffee|bar$|_bar|bar_|pub|brasserie|bistro|food|eat|pizz|ice_cream|tea|bakery|dining/.test(o.cat), h = hash(a[0] + i * 3, a[1]), P = (u, d) => [a[0] + tx * u + nx * d, a[1] + tz * u + nz * d], libre = (u, d) => { const [X, Z] = P(u, d); return inB(X, Z) && sol(X, Z); };
+      if (!manger) { if (h < .3 && W > 3.4) for (const e of [.45, W - .45]) { const [X, Z] = P(u0 + e, .42); if (inB(X, Z) && sol(X, Z)) prop('bac', X, Z, rot, .13); } return; }
+      const rangs = [1.15, 3.2, 5.2].filter((d, k) => k ? libre(u0 + W / 2, d + 1.6) && libre(u0 + W / 2, d + .8) : libre(u0 + W / 2, 2.1)).slice(0, h < .5 ? 2 : 3);
+      rangs.forEach((d, k) => { for (let u = u0 + 1.05; u < u0 + W - .8 && nt < 90; u += 2.15) {
+        if (!k && Math.abs(u - u0 - W / 2) < .9 && W > 5) continue; const [X, Z] = P(u, d); if (!inB(X, Z) || !sol(X, Z) || g.blocked(X, Z, .5)) continue; prop('table' + (h * 3 | 0), X, Z, rot, .13); nt++;
+        if (k || rangs.length === 1 && sol(...P(u, 2.9))) prop('parasol' + (h * 97 % 5 | 0), X, Z, rot, .13);
+        for (const s of [-1, 1]) if (hash(X * 9 + s, Z * 9) < .55) sits.push(X + tx * s * .62, dem.h(X, Z) + .13, Z + tz * s * .62, s > 0 ? rot + Math.PI : rot, hash(X * 5 + s, Z * 5) * .92);
+      } });
+      if (rangs.length > 1) for (const e of [.2, W - .2]) { const [X, Z] = P(u0 + e, rangs[rangs.length - 1]); if (inB(X, Z) && sol(X, Z)) prop('bac', X, Z, rot + Math.PI / 2, .13); }
+    });
+  } }
+  for (const k of ['shelter', 'busstop']) if (props[k]) for (let i = 0; i < props[k].length; i += 4) for (let j = 0; j < 3; j++) { const x = props[k][i], z = props[k][i + 2], h = hash(x + j, z), X = x + (h - .5) * 3, Z = z + (hash(z, x + j) - .5) * 3; if (h < .55 && inB(X, Z) && sol(X, Z)) sits.push(X, dem.h(X, Z) + .13, Z, h * 11, .935 + h * .1); } // on attend le bus
+  for (let i = 0; props.bench && i < props.bench.length; i += 4) { const h = hash(props.bench[i], props.bench[i + 2]); if (h < .45) sits.push(props.bench[i], props.bench[i + 1], props.bench[i + 2], props.bench[i + 3], h * 2); }
+  // chemins des passants : trottoirs, rues piétonnes et allées, plus fréquentés devant les commerces
+  const walks = [], sg2 = new EdgeGrid(24); for (const b of list) { const m = shops.get(b); if (m) for (const ei of m.keys()) { const a = b.ring[ei]; sg2.add(a[0], a[1], a[0], a[1], 0); } }
+  const file = (pts, o, poids) => { let c = [], vit = 0; const fin = () => { if (c.length >= 9) walks.push(poids * (1 + Math.min(4, vit / (c.length / 3) * 1.1)), c.length / 3, ...c); c = []; vit = 0; }; const Q = resample(pts, 5); for (let i = 0; i < Q.length; i++) { const p = Q[Math.max(0, i - 1)], n = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(n[0] - p[0], n[1] - p[1]) || 1, X = Q[i][0] - (n[1] - p[1]) / l * o, Z = Q[i][1] + (n[0] - p[0]) / l * o; if (!inB(X, Z) || !sol(X, Z)) { fin(); continue; } c.push(X, dem.h(X, Z) + (at(X, Z) === 2 ? .13 : .06), Z); sg2.near(X, Z, 18, () => { vit += .5; }); } fin(); };
+  for (const q of g.segs) { const r = q.r; if (r.drive ? r.sub === 'driveway' : !r.walk && r.cls !== 'pedestrian') continue; if (r.drive) { const u = .12 + (r.urban || 0) * 1.5; for (const [sg, l] of [[1, r.sr], [-1, r.sl]]) if (l > .5) file(q.pts, sg * (q.w / 2 + clamp(l * .55, .4, 1.4)), u); } else if (r.cls === 'pedestrian') for (const o of [-1.7, 1.7]) file(q.pts, o, 1.8); else if (r.cls !== 'steps') file(q.pts, 0, list.length > 8 ? .4 : .05); }
+  out.walks = new Float32Array(walks); out.sits = new Float32Array(sits); tr.push(out.walks.buffer, out.sits.buffer);
   out.props = {}; for (const k in props) { out.props[k] = new Float32Array(props[k]); tr.push(out.props[k].buffer); }
   out.lamps = new Float32Array(lamps.flat());
 
