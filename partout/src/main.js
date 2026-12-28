@@ -15,11 +15,15 @@ import { Street } from './street.js';
 
 const $ = i => document.getElementById(i), Pq = new URLSearchParams(location.search), touch = matchMedia('(hover:none) and (pointer:coarse)').matches;
 const QUAL = {
-  high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 28, gens: 54, photo: 8, photoR: 125, pages: 12 },
-  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 20, gens: 46, photo: 6, photoR: 95, pages: 9 },
-  low: { workers: 2, near: 230, far: 850, map: 512, shadow: 2048, shadowR: 75, msaa: 4, bloom: 0, dpr: 2, tex: 256, cars: 12, gens: 34, photo: 3, photoR: 70, pages: 8 },
+  high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 28, gens: 54, photo: 8, photoR: 125, pages: 12, villes: 27 },
+  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 20, gens: 46, photo: 6, photoR: 95, pages: 9, villes: 20 },
+  low: { workers: 2, near: 230, far: 850, map: 512, shadow: 2048, shadowR: 75, msaa: 4, bloom: 0, dpr: 2, tex: 256, cars: 12, gens: 34, photo: 3, photoR: 70, pages: 8, villes: 10 },
 };
 const cores = navigator.hardwareConcurrency || 4, qn = Pq.get('q') || (touch ? 'low' : cores >= 8 ? 'high' : 'med'), Q = { ...QUAL[qn] || QUAL.med }; Q.workers = Math.min(Q.workers, Math.max(1, cores - 1)); for (const k in Q) if (Pq.has(k)) Q[k] = +Pq.get(k);
+
+// Page déjà coupée par le téléphone : on allège l'image pour que ça n'arrive plus (oublié au bout de trois jours sans coupure)
+const partie = window.partie || { coupures: 0 }, leger = Pq.has('q') ? 0 : Math.min(2, partie.coupures);
+if (leger) { const f = [1, .85, .7][leger]; Object.assign(Q, { near: Math.round(Q.near * f), far: Math.round(Q.far * f), dpr: Q.dpr * (leger > 1 ? .75 : .85), msaa: Math.min(Q.msaa, 2), cars: Math.round(Q.cars * f), gens: Math.round(Q.gens * f), pages: 6 }); if (leger > 1) Object.assign(Q, { villes: 7, photo: 1, shadow: Math.min(Q.shadow, 1024), bloom: 0, workers: Math.max(1, Q.workers - 1) }); }
 
 const PLACES = [
   { name: 'Place Graslin, Nantes', city: 'Nantes', lat: 47.21335, lon: -1.56245 }, { name: 'Place Vendôme, Paris', city: 'Paris', lat: 48.86745, lon: 2.32955 }, { name: 'Shibuya, Tokyo', city: 'Tokyo', lat: 35.6595, lon: 139.7005 },
@@ -28,7 +32,7 @@ const PLACES = [
 const S = { lazy: Pq.has('lazy'), place: PLACES[0], car: 'hatch', color: '#c8202a', time: Pq.has('t') ? (Pq.get('t') === 'live' ? 'live' : +Pq.get('t') || 'beau') : 'beau', wx: Pq.get('wx') || 'clear', cam: 0, mode: 'menu', off: 3600, temp: null, label: '', live: { cloud: .35, rain: 0, snow: 0, fog: 0, ground: 0 } };
 try { Object.assign(S, JSON.parse(localStorage.getItem('partout') || '{}')); } catch { }
 const save = () => { try { localStorage.setItem('partout', JSON.stringify({ car: S.car, color: S.color, place: S.place })); } catch { } };
-if (Pq.has('lat')) S.place = { lat: +Pq.get('lat'), lon: +Pq.get('lon'), name: Pq.get('name') || '', city: Pq.get('name') || '' }; if (Pq.has('car')) S.car = Pq.get('car');
+const rep = partie.reprise; if (rep) { S.place = { ...rep.place, lat: rep.lat, lon: rep.lon, city: rep.loin ? '' : rep.place.city }; S.cam = rep.cam || 0; if (!Pq.has('t')) S.time = rep.time; if (!Pq.has('wx')) S.wx = rep.wx; } else if (Pq.has('lat')) S.place = { lat: +Pq.get('lat'), lon: +Pq.get('lon'), name: Pq.get('name') || '', city: Pq.get('name') || '' }; if (Pq.has('car')) S.car = Pq.get('car');
 
 let street, E, M, W, car, traffic, people, monu, frame, release, sound = new Sound(), nav = [], t0 = performance.now(), T = 0, spawned = false, boot = 0;
 const WX = { live: 'Celle de là-bas', clear: 'Beau', clouds: 'Couvert', rain: 'Pluie', snow: 'Neige' }, WXV = { clear: { cloud: .15, rain: 0, snow: 0, fog: 0, ground: 0 }, clouds: { cloud: .95, rain: 0, snow: 0, fog: .02, ground: 0 }, rain: { cloud: 1, rain: .8, snow: 0, fog: .06, ground: 0 }, snow: { cloud: .9, rain: 0, snow: .8, fog: .12, ground: .95 } };
@@ -43,11 +47,23 @@ function sky() {
   U.uSeason.value = Pq.has('season') ? +Pq.get('season') : la < 28 || med ? 0 : mo >= 10.6 || mo < 3.1 ? 1 : mo > 8.6 ? clamp((mo - 8.6) / 2, .1, .75) : 0; const hh = d.getUTCHours(); U.uLit.value = hh >= 17 && hh < 23 ? .46 : hh < 1 || hh === 23 ? .3 : hh < 6 ? .08 : .3;
   const tx = `${String(hh).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; $('now').textContent = beau ? '' : tx + (S.temp !== null && S.wx === 'live' && S.time === 'live' ? ` · ${S.temp}°, ${S.label}` : '');
 }
-async function go(p, drive) {
+// La partie en cours, notée toutes les deux secondes : index.html s'en sert pour reprendre au même endroit si la page est coupée
+let suite = null, noteT = 0;
+function note(fin) {
+  if (S.mode !== 'drive' && fin !== 'menu' && !S.vers) return; const p = S.place, la = spawned && W && document.body.classList.contains('on'); let lat = p.lat, lon = p.lon, yaw = suite?.yaw, pont = suite?.pont, loin = suite?.loin;
+  if (la) { [lon, lat] = frame.toLonLat(car.x, car.z); yaw = car.yaw; pont = W.ground(car.x, car.z)[0] - car.y > 1.5 ? false : undefined; loin = loin || Math.hypot(car.x, car.z) > 3000; }
+  try { localStorage.setItem('partout-partie', JSON.stringify({ t: Date.now(), fin, onglet: partie.onglet, url: location.search, place: p, lat, lon, yaw, pont, loin, rue: $('street').textContent, ville: S.city, cam: S.cam, time: S.time, wx: S.wx })); } catch { }
+}
+addEventListener('pagehide', () => note('quittee')); document.addEventListener('visibilitychange', () => note(document.hidden ? 'cachee' : undefined));
+
+let tour = 0; // un seul départ à la fois : un chargement dépassé par un autre s'arrête là, sinon il remettait le menu en pleine partie
+async function go(p, drive, r = null) {
+  const n = ++tour;
+  suite = r; S.vers = drive; if (drive) { document.body.classList.remove('menu'); $('mot').textContent = r ? 'On reprend où tu étais…' : p.name || p.city ? 'En route : ' + (p.name || p.city) : 'En route…'; }
   S.place = p; S.city = p.city || p.name; save(); spawned = false; nav = []; boot = performance.now(); $('load').classList.remove('done'); $('load').firstElementChild.style.width = '4%'; document.body.classList.remove('on'); $('city').textContent = S.city; $('street').textContent = '';
   S.off = [ 'FR' ].includes(p.cc) || (p.lon > -5 && p.lon < 20 && p.lat > 35 && p.lat < 62) ? 3600 : Math.round(p.lon / 15) * 3600; S.temp = null; S.live = { cloud: .35, rain: 0, snow: 0, fog: 0, ground: 0 };
-  W?.dispose(); traffic?.clear(); people?.clear(); frame = new Frame(p.lat, p.lon); release ??= await latestRelease(); W = new World(frame, E.scene, M, Q, release, Pq.get('ortho') !== '0'); car.w = W; street.reset(W); if (traffic) traffic.w = W; if (people) { people.w = W; people.plein = false; people.lu = 0; } monu?.set(W); W.onNav = r => { nav.push(r); traffic?.add(r); const [bx, bz, bs] = r.box; if (!spawned && bx <= 0 && bz <= 0 && bx + bs > 0 && bz + bs > 0) spawn(); };
-  await W.dem.ensure(-300, -300, 300, 300); car.place(0, 0, 0); sky(); credits(); S.mode = drive ? 'drive' : 'menu'; document.body.classList.toggle('menu', !drive); $('hud').hidden = !drive;
+  W?.dispose(); traffic?.clear(); people?.clear(); frame = new Frame(p.lat, p.lon); if (drive) note(); const v = release || await latestRelease(); if (n !== tour) return; release = v; W = new World(frame, E.scene, M, Q, release, Pq.get('ortho') !== '0'); car.w = W; street.reset(W); if (traffic) traffic.w = W; if (people) { people.w = W; people.plein = false; people.lu = 0; } monu?.set(W); W.onLost = r => { nav = nav.filter(n => n !== r); traffic?.retire(r); }; W.onNav = r => { nav.push(r); traffic?.add(r); const [bx, bz, bs] = r.box; if (!spawned && bx <= 0 && bz <= 0 && bx + bs > 0 && bz + bs > 0) spawn(); };
+  await W.dem.ensure(-300, -300, 300, 300); if (n !== tour) return; drive ||= S.vers; car.place(0, 0, 0); sky(); credits(); S.mode = drive ? 'drive' : 'menu'; S.vers = false; document.body.classList.toggle('menu', !drive); $('hud').hidden = !drive;
   if (drive) { $('keys').style.opacity = 1; setTimeout(() => $('keys').style.opacity = 0, 11000); }
   weather(p.lat, p.lon).then(w => { if (S.place !== p) return; S.off = w.off; S.temp = w.temp; S.label = w.label; S.live = w.wx; sky(); }).catch(() => { }); if (!p.city) reverse(p.lat, p.lon).then(r => { if (S.place === p && r.city) { S.city = p.city = r.city; $('city').textContent = r.city; } }).catch(() => { });
 }
@@ -55,6 +71,7 @@ function nearestRoad(x, z, min = 2, filt) { let b = null, bd = 1e9; for (const n
 const LH = new Set(['GB', 'IE', 'JP', 'AU', 'NZ', 'IN', 'TH', 'ZA', 'HK', 'SG', 'MY', 'ID', 'KE']);
 // Point de départ : près du lieu tapé, sur une rue dégagée devant la voiture, tournée vers le lieu si possible
 function spawn(x = 0, z = 0) {
+  if (suite && !x && !z) { const s = suite, b = nearestRoad(0, 0, 1); if (b && b.d < b.r.w / 2 + 4) { spawned = true; depart(0, 0, s.yaw ?? Math.atan2(-b.tz, b.tx), s.pont); return; } } // reprise : même endroit, même sens
   const want = Pq.has('h') && !x && !z ? Pq.get('h') * Math.PI / 180 : null, mo = monu?.l.map(m => ({ x: m.b ? (m.x + m.b[0]) / 2 : m.x, z: m.b ? (m.z + m.b[1]) / 2 : m.z })).filter(m => { const d = Math.hypot(m.x - x, m.z - z); return d > 40 && d < 1500; })[0]; let best = null; // un monument à côté ? on démarre face à lui
   for (const n of nav) for (const r of n.roads) {
     if (!r.drive || r.tun || r.sub === 'driveway') continue; const p = r.p, m = p.length / 2, L = [0]; for (let i = 1; i < m; i++) L.push(L[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]));
@@ -78,10 +95,25 @@ function credits() { const a = providersAt(S.place.lat, S.place.lon)[0]; $('cred
 const K = {}, inp = { steer: 0, thr: 0, brk: 0, hand: 0 }, tc = { s: 0, g: 0, b: 0 }; addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; K[e.code] = 1; if (S.mode === 'drive') { if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.repeat) return; ({ KeyC: () => act('cam'), KeyT: () => act('time'), KeyM: () => act('wx'), KeyV: () => $('real').click(), KeyR: () => spawn(car.x, car.z), Escape: () => act('menu') })[e.code]?.(); } }); addEventListener('keyup', e => { K[e.code] = 0; }); addEventListener('blur', () => { for (const k in K) K[k] = 0; });
 function read() { const kb = (...c) => c.some(k => K[k]) ? 1 : 0; let s = kb('ArrowRight', 'KeyD') - kb('ArrowLeft', 'KeyA', 'KeyQ'), g = kb('ArrowUp', 'KeyW', 'KeyZ'), b = kb('ArrowDown', 'KeyS'), h = kb('Space'); const p = navigator.getGamepads?.().find?.(q => q?.connected); if (p) { const a = p.axes[0]; if (Math.abs(a) > .08) s = Math.sign(a) * ((Math.abs(a) - .08) / .92) ** 1.4; g = Math.max(g, p.buttons[7]?.value || 0); b = Math.max(b, p.buttons[6]?.value || 0); h ||= p.buttons[0]?.pressed ? 1 : 0; } if (tc.s) s = tc.s; inp.steer = clamp(s, -1, 1); inp.thr = Math.max(g, tc.g); inp.brk = Math.max(b, tc.b); inp.hand = h; if (S.auto) Object.assign(inp, S.auto(car)); }
 function act(a) {
-  if (a === 'menu') { S.mode = 'menu'; $('credit').open = !petit(); document.body.classList.add('menu'); $('hud').hidden = true; orbit = 0; } if (a === 'cam') { S.cam = (S.cam + 1) % 4; camInit = true; } if (a === 'time') { const o = ['beau', 'live', 8.6, 13.01, 17.2, 21.5]; S.time = o[(o.indexOf(S.time) + 1) % o.length]; sky(); toast(TM[S.time]); } if (a === 'wx') { const o = Object.keys(WX); S.wx = o[(o.indexOf(S.wx) + 1) % o.length]; sky(); toast('Météo : ' + WX[S.wx].toLowerCase()); }
+  if (a === 'menu') { note('menu'); S.mode = 'menu'; S.vers = false; retour(); $('credit').open = !petit(); document.body.classList.add('menu'); $('hud').hidden = true; orbit = 0; } if (a === 'cam') { S.cam = (S.cam + 1) % 4; camInit = true; } if (a === 'time') { const o = ['beau', 'live', 8.6, 13.01, 17.2, 21.5]; S.time = o[(o.indexOf(S.time) + 1) % o.length]; sky(); toast(TM[S.time]); } if (a === 'wx') { const o = Object.keys(WX); S.wx = o[(o.indexOf(S.wx) + 1) % o.length]; sky(); toast('Météo : ' + WX[S.wx].toLowerCase()); }
 }
 function toast(t) { const k = $('keys'); k.textContent = t; k.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => k.style.opacity = 0, 2200); }
-document.querySelectorAll('nav [data-a]').forEach(b => b.onclick = () => { act(b.dataset.a); b.blur(); });
+// Retour à la partie depuis le menu : tout de suite si la ville est encore là, sinon en la rechargeant
+function retour() {
+  const b = $('retour'), d = S.mode === 'menu' && spawned && W ? null : partie.derniere, rue = d ? d.rue : $('street').textContent, ville = d ? d.ville : S.city; b.hidden = !(d || W && spawned); b.textContent = 'Reprendre la route' + (ville || rue ? ' · ' + [rue, ville].filter(Boolean).join(', ') : '');
+  b.onclick = () => { sound.start(); if (d) { S.cam = d.cam || 0; go({ ...d.place, lat: d.lat, lon: d.lon, city: d.loin ? '' : d.place.city }, true, d); } else auVolant(); };
+}
+function auVolant() { document.body.classList.remove('menu'); $('hud').hidden = false; S.mode = 'drive'; S.vers = true; $('credit').open = false; camInit = true; sound.start(); note(); }
+let sur = 0; document.querySelectorAll('nav [data-a]').forEach(b => b.onclick = () => { // en roulant au doigt, on demande confirmation avant de quitter
+  b.blur(); if (b.dataset.a === 'menu' && touch && Math.abs(car.vx) > 2 && Date.now() - sur > 3000) { sur = Date.now(); const t = b.dataset.t ??= b.textContent; b.textContent = 'Quitter ? Touche encore'; setTimeout(() => b.textContent = t, 3000); return; } sur = 0; act(b.dataset.a);
+});
+// Au volant, un doigt parti du bord de l'écran ne doit ni revenir à la page précédente, ni recharger la page, ni zoomer
+addEventListener('touchstart', e => { if (S.mode === 'drive' && !e.target.closest?.('nav,#maj,#credit')) e.preventDefault(); }, { passive: false });
+for (const n of ['touchend', 'pointerup', 'keydown']) addEventListener(n, () => { if (S.mode === 'drive' && sound.c?.state !== 'running') sound.start(); }); // après une reprise, le son attend le premier geste
+// Carte graphique reprise par le téléphone : l'image est perdue, on recharge et on repart du même endroit
+$('view').addEventListener('webglcontextlost', e => {
+  e.preventDefault(); note(document.hidden ? 'cachee' : undefined); perdu = true; const go = () => location.reload(); document.hidden ? document.addEventListener('visibilitychange', go, { once: true }) : setTimeout(go, 300);
+});
 { // volant tactile : il se recentre sous le pouce, 46 px suffisent pour braquer à fond
   const zn = $('zone'), st = $('stick'), k = st.firstElementChild, mv = e => { let x = (e.clientX - tc.x) / 46; if (Math.abs(x) > 1.25) { tc.x = e.clientX - Math.sign(x) * 46 * 1.25; } x = clamp(x, -1, 1); const a = Math.abs(x); tc.s = a < .05 ? 0 : Math.sign(x) * ((a - .05) / .95) ** 1.25; k.style.transform = `translateX(${x * 42}px)`; };
   zn.onpointerdown = e => { e.preventDefault(); zn.setPointerCapture(e.pointerId); tc.x = e.clientX; const r = zn.getBoundingClientRect(), w = st.offsetWidth; st.style.left = clamp(e.clientX - r.left - w / 2, 6, r.width - w) + 'px'; st.style.top = clamp(e.clientY - r.top - w / 2, 0, r.height - w - 6) + 'px'; st.style.bottom = 'auto'; mv(e); }; zn.onpointermove = e => { if (zn.hasPointerCapture(e.pointerId)) mv(e); }; zn.onpointerup = zn.onpointercancel = () => { tc.s = 0; k.style.transform = ''; };
@@ -126,12 +158,12 @@ for (const p of PLACES) { const b = document.createElement('button'); b.type = '
 let res = [], sel = -1, deb; const q = $('q'), sg = $('sugg'), draw = () => { sg.innerHTML = ''; res.forEach((r, i) => { const li = document.createElement('li'); li.textContent = r.name; if (r.sub) { const s = document.createElement('small'); s.textContent = r.sub; li.append(s); } li.classList.toggle('sel', i === sel); li.onpointerdown = e => { e.preventDefault(); start(r); }; sg.append(li); }); sg.hidden = !res.length; };
 const start = r => { res = []; draw(); q.value = r.name; q.blur(); $('msg').textContent = ''; sound.start(); go(r, true); };
 q.oninput = () => { clearTimeout(deb); sel = -1; const v = q.value.trim(); if (v.length < 3) { res = []; draw(); return; } deb = setTimeout(async () => { try { const r = await search(v); if (q.value.trim() === v) { res = r; draw(); } } catch { } }, 260); }; q.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = clamp(sel + (e.key === 'ArrowDown' ? 1 : -1), -1, res.length - 1); draw(); } if (e.key === 'Escape') { res = []; draw(); } };
-$('find').onsubmit = async e => { e.preventDefault(); if (sel >= 0 && res[sel]) return start(res[sel]); const v = q.value.trim(); if (!v) { document.body.classList.remove('menu'); $('hud').hidden = false; S.mode = 'drive'; $('credit').open = false; camInit = true; sound.start(); return; } $('msg').textContent = 'Je cherche…'; try { const r = res.length ? res : await search(v); if (r[0]) return start(r[0]); $('msg').textContent = 'Aucun lieu trouvé à ce nom. Ajoute la ville ou le pays.'; } catch { $('msg').textContent = 'La recherche d\'adresse ne répond pas. Colle des coordonnées ou un lien Google Maps.'; } };
+$('find').onsubmit = async e => { e.preventDefault(); if (sel >= 0 && res[sel]) return start(res[sel]); const v = q.value.trim(); if (!v) return auVolant(); $('msg').textContent = 'Je cherche…'; try { const r = res.length ? res : await search(v); if (r[0]) return start(r[0]); $('msg').textContent = 'Aucun lieu trouvé à ce nom. Ajoute la ville ou le pays.'; } catch { $('msg').textContent = 'La recherche d\'adresse ne répond pas. Colle des coordonnées ou un lien Google Maps.'; } };
 
 /* ---------- boucle ---------- */
-let acc = 0, prev = 0, lastUp = 0, slowF = 0, fps = 60;
+let perdu = false, acc = 0, prev = 0, lastUp = 0, slowF = 0, fps = 60;
 function loop(now) {
-  requestAnimationFrame(loop); const dt = Math.min(.1, (now - prev) / 1e3 || .016); prev = now; if (!W || document.hidden && !S.force) return; T += dt; fps = lerp(fps, 1 / dt, .05);
+  requestAnimationFrame(loop); const dt = Math.min(.1, (now - prev) / 1e3 || .016); prev = now; if (!W || perdu || document.hidden && !S.force) return; if (now - noteT > 2000) { noteT = now; note(); } T += dt; fps = lerp(fps, 1 / dt, .05);
   const ready = spawned && W.cellAt(car.x, car.z)?.lod === 0; if (S.mode === 'drive') read(); else Object.assign(inp, { steer: 0, thr: 0, brk: 1, hand: 1 });
   if (ready && S.mode === 'drive') cap(dt);
   if (ready) { if (!car.posee) car.pose(); acc += dt; let n = 0; while (acc > 1 / 120 && n++ < 14) { car.step(1 / 120, inp); acc -= 1 / 120; } } else if (spawned) car.pose();
@@ -148,4 +180,5 @@ function progress(now) {
 addEventListener('resize', () => E.resize());
 E = new Engine($('view'), Q); M = makeMaterials(Q); street = new Street(E.scene, M, Q); car = new Car(E.scene, { ground: () => [0, 3], collide() { } }, S.car, S.color); traffic = new Traffic(E.scene, car.w, Q.cars); people = new People(E.scene, car.w, Q.gens); monu = new Monuments(E.scene);
 window.partout = { S, E, M, Q, get W() { return W; }, get car() { return car; }, get traffic() { return traffic; }, get people() { return people; }, get monu() { return monu; }, U, sky, go, spawn, act, get fps() { return fps; }, get ready() { return document.body.classList.contains('on'); }, get frame() { return frame; }, street };
-requestAnimationFrame(loop); go(S.place, Pq.has('drive'));
+if (leger) $('ver').textContent += ` · affichage allégé : le téléphone a coupé la page ${partie.coupures} fois ces derniers jours`; if (!rep) retour();
+requestAnimationFrame(loop); go(S.place, !!rep || Pq.has('drive'), rep);

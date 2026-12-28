@@ -36,3 +36,7 @@ export function hash(a, b = 0, c = 0) {
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// Une fois partis dans la carte graphique, un maillage ou une image n'ont plus besoin de leur copie en mémoire : on la rend tout de suite
+const rien = () => { };
+export const livre = a => { a.onUploadCallback = function () { this.array = new this.array.constructor(0); this.onUploadCallback = rien; }; };
+export const rend = t => { t.onUpdate = () => { const i = t.image; t.onUpdate = null; i?.close?.(); if (i?.getContext) i.width = i.height = 0; t.source.data = null; }; return t; };

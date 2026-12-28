@@ -18,8 +18,8 @@ const J = (s, d = null) => { if (!s) return d; try { return JSON.parse(s); } cat
 export const area = r => { let a = 0; for (let i = 0, n = r.length, j = n - 1; i < n; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
 
 export class TileSource {
-  constructor(release, frame) {
-    this.f = frame; this.pm = {}; this.cache = new Map();
+  constructor(release, frame, max = 14) { // max : tuiles brutes gardées ; près de 3 Mo pièce en ville, et déjà traduites ailleurs
+    this.f = frame; this.max = max; this.pm = {}; this.cache = new Map();
     for (const t of ['buildings', 'transportation', 'base', 'places', 'addresses']) this.pm[t] = new PMTiles(`${BUCKET}/tiles/${release}/${t}.pmtiles`);
   }
   async raw(theme, z, x, y) {
@@ -32,7 +32,7 @@ export class TileSource {
       }
     })();
     this.cache.set(k, p);
-    if (this.cache.size > 60) this.cache.delete(this.cache.keys().next().value);
+    if (this.cache.size > this.max) this.cache.delete(this.cache.keys().next().value);
     return p;
   }
   // géométrie d'une entité → anneaux / lignes en mètres locaux

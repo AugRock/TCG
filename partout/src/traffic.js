@@ -15,6 +15,11 @@ export class Traffic {
     const lg = new THREE.PlaneGeometry(.34, .16).rotateY(Math.PI / 2); this.li = [['#fff1d6', 1, .7], ['#ff2414', -1, .9]].map(([c, s, y]) => { const m = new THREE.InstancedMesh(lg.clone().rotateY(s > 0 ? 0 : Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(s > 0 ? 5 : 3), fog: false }), Math.max(1, max * 2)); m.count = 0; m.frustumCulled = false; scene.add(m); return { m, s, y }; });
   }
   add(nav) { for (const r of nav.roads) if (r.drive && !r.tun && r.rank >= 3 && r.sub !== 'driveway' && r.sub !== 'parking_aisle' && r.p.length >= 4) { const id = this.roads.length, n = r.p.length / 2, L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + Math.hypot(r.p[i * 2] - r.p[i * 2 - 2], r.p[i * 2 + 1] - r.p[i * 2 - 1])); r.L = L; r.len = L[n - 1]; r.lh = leftHand(nav.cc); if (r.len < 4) continue; this.roads.push(r); for (const e of [0, 1]) { const k = this.key(r, e); (this.ends.get(k) || this.ends.set(k, []).get(k)).push([id, e]); } } }
+  // routes d'une tuile laissée loin derrière : on les oublie, les voitures restantes gardent la leur
+  retire(nav) {
+    const s = new Set(nav.roads), m = new Map(), R = []; this.roads.forEach((r, i) => { if (!s.has(r)) { m.set(i, R.length); R.push(r); } }); if (R.length === this.roads.length) return; this.roads = R;
+    this.cars = this.cars.filter(c => m.has(c.r)); for (const c of this.cars) c.r = m.get(c.r); for (const [k, l] of this.ends) { const n = l.filter(e => m.has(e[0])).map(e => [m.get(e[0]), e[1]]); n.length ? this.ends.set(k, n) : this.ends.delete(k); }
+  }
   key(r, e) { const i = e ? r.p.length - 2 : 0; return Math.round(r.p[i] / 1.2) * 1048576 + Math.round(r.p[i + 1] / 1.2); }
   at(r, s) { const L = r.L; let i = 1; while (i < L.length - 1 && L[i] < s) i++; const t = clamp((s - L[i - 1]) / Math.max(.01, L[i] - L[i - 1]), 0, 1), a = i * 2 - 2; return [r.p[a] + (r.p[a + 2] - r.p[a]) * t, r.p[a + 1] + (r.p[a + 3] - r.p[a + 1]) * t, r.p[a + 2] - r.p[a], r.p[a + 3] - r.p[a + 1]]; }
   pose(c, s = c.s) { const r = this.roads[c.r], q = this.at(r, c.d > 0 ? s : r.len - s), l = Math.hypot(q[2], q[3]) || 1, tx = q[2] / l * c.d, tz = q[3] / l * c.d, o = voie(r, c.d, c.lane, r.lh); return [q[0] - tz * o, q[1] + tx * o, tx, tz]; }

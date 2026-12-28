@@ -18,7 +18,7 @@ async function decode(blob) {
 const FR = [[41.3, 51.1, -5.2, 9.6], [14.3, 18.2, -61.9, -60.8], [-21.5, -20.8, 55.1, 55.9]];
 export const demZoom = f => FR.some(b => f.lat > b[0] && f.lat < b[1] && f.lon > b[2] && f.lon < b[3]) ? 14 : 13;
 export class Dem {
-  constructor(frame, zoom = 13) {
+  constructor(frame, zoom = 13, max = 72) { this.max = max; // tuiles gardées : les plus anciennes sont oubliées en route
     this.f = frame; this.z = zoom; this.n = 2 ** zoom;
     this.tiles = new Map(); this.pending = new Map();
     this.lastK = -1; this.last = null;
@@ -45,14 +45,14 @@ export class Dem {
     tx = ((tx % this.n) + this.n) % this.n;
     if (ty < 0 || ty >= this.n) return Promise.resolve();
     const k = this.key(tx, ty);
-    if (this.tiles.has(k)) return Promise.resolve();
+    if (this.tiles.has(k)) { const h = this.tiles.get(k); this.tiles.delete(k); this.tiles.set(k, h); return Promise.resolve(); }
     if (!this.pending.has(k)) this.pending.set(k, (async () => {
       let h = this.fr ? await this.ign(tx, ty) : null;
       for (let i = 0; i < 3 && !h; i++) {
         try { const r = await fetch(`${URL_T}/${this.z}/${tx}/${ty}.png`); if (!r.ok) break; h = await decode(await r.blob()); }
         catch { await new Promise(r => setTimeout(r, 400 * (i + 1))); }
       }
-      this.tiles.set(k, h || new Float32Array(65536)); this.lastK = -1;
+      this.tiles.set(k, h || new Float32Array(65536)); this.lastK = -1; if (this.tiles.size > this.max) this.tiles.delete(this.tiles.keys().next().value);
       this.pending.delete(k);
     })());
     return this.pending.get(k);
@@ -67,13 +67,13 @@ export class Dem {
   low(ix, iy) { // [minimum, amplitude] sur 5 × 5 points
     const k = ix * 4194304 + iy; let v = this.mn.get(k); if (v) return v; let a = 1e9, b = -1e9, full = true;
     for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { if (!this.has(ix + i, iy + j)) { full = false; continue; } const h = this.src(ix + i, iy + j); if (h < a) a = h; if (h > b) b = h; }
-    v = [a > 1e8 ? 0 : a, b - a]; if (full) this.mn.set(k, v); return v;
+    v = [a > 1e8 ? 0 : a, b - a]; if (full) { if (this.mn.size > 90000) this.mn.clear(); this.mn.set(k, v); } return v;
   }
   raw(ix, iy) {
     if (!this.soft) return this.src(ix, iy);
     const k = ix * 4194304 + iy; let v = this.ck.get(k); if (v !== undefined) return v; let s = 0, w = 0, r = 0, full = true;
     for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const g = Math.exp(-(i * i + j * j) / 5), [m, d] = this.low(ix + i, iy + j); s += m * g; r += d * g; w += g; if (!this.has(ix + i + 2 * Math.sign(i), iy + j + 2 * Math.sign(j))) full = false; }
-    const t = Math.min(1, Math.max(0, (r / w - 16) / 24)); v = (s / w) * (1 - t) + this.src(ix, iy) * t; if (full) this.ck.set(k, v); return v;
+    const t = Math.min(1, Math.max(0, (r / w - 16) / 24)); v = (s / w) * (1 - t) + this.src(ix, iy) * t; if (full) { if (this.ck.size > 160000) this.ck.clear(); this.ck.set(k, v); } return v;
   }
   src(ix, iy) {
     const tx = ix >> 8, ty = iy >> 8, k = this.key(tx, ty);
@@ -102,7 +102,7 @@ export class Dem {
       if (v === undefined) {
         v = 1e9;
         for (let a = -6; a <= 6; a += 1) for (let c = -6; c <= 6; c += 1) v = Math.min(v, this.raw(i * S + a, j * S + c));
-        v = Math.max(v, this.mer); this.wc.set(k, v); // la mer est à zéro, pas à la profondeur du fond
+        v = Math.max(v, this.mer); if (this.wc.size > 60000) this.wc.clear(); this.wc.set(k, v); // la mer est à zéro, pas à la profondeur du fond
       }
       return v;
     };

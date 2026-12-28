@@ -95,7 +95,13 @@ export class Street {
   wipe(L) { L.P.i.array.fill(0, L.at[0], L.at[0] + L.at[1]); L.P.i.addUpdateRange(...L.at); L.P.i.needsUpdate = true; }
   alive(L) { return !L.c.dead && L.F === L.c.fac; } // un quartier reconstruit rend ses anciennes façades caduques
   drop(L) { this.live.delete(L.c.x + '/' + L.c.y + '/' + L.k); if (!this.alive(L)) return; L.c.fst.s[L.k] = 0; for (const [a, o, s] of L.saved || []) { a.array.set(s, o); a.addUpdateRange(o, s.length); a.needsUpdate = true; } L.saved = null; }
-  sweep(px, pz) { this.pos = [px, pz]; if (this.tick % 45) return; for (const P of this.pages) { P.walls = P.walls.filter(L => { if (this.alive(L)) return true; this.wipe(L); return false; }); if (!P.walls.length && P.v) { P.v = P.n = 0; P.g.setDrawRange(0, 0); P.m.visible = false; } } } // murs déchargés
+  sweep(px, pz) {
+    this.pos = [px, pz]; if (this.tick % 45) return;
+    for (const [k, L] of this.live) if (!this.alive(L)) this.live.delete(k); // sinon tout le quartier quitté resterait en mémoire avec ses murs
+    for (const [p, T] of this.todo) if (Math.hypot(p.x - px, p.z - pz) > this.q.photoR * 2 + 40) { this.todo.delete(p); for (const t of T) { const L = this.live.get(t.key); if (L) { L.ask = 0; L.try = -1; } } } // photos d'une rue déjà passée
+    if (this.memo.size > 1500) for (const k of this.memo.keys()) { this.memo.delete(k); if (this.memo.size <= 1100) break; }
+    if (this.tiles.size > 16 && ![...this.tiles.values()].includes(0)) { this.tiles.clear(); this.grid.clear(); this.n = 0; } // les listes de photos proches sont relues for (const P of this.pages) { P.walls = P.walls.filter(L => { if (this.alive(L)) return true; this.wipe(L); return false; }); if (!P.walls.length && P.v) { P.v = P.n = 0; P.g.setDrawRange(0, 0); P.m.visible = false; } } // murs déchargés
+  }
   paint(c, b, col) { // la couleur mesurée vaut pour tout le bâtiment, même vu de loin
     c.bcol ??= new Map(); if (c.bcol.has(b) || !c.blds) return; c.bcol.set(b, col); const a = c.wallMesh.geometry.attributes.aC, A = a.array, v0 = c.blds[b * 2], v1 = c.blds[b * 2 + 1]; if (!(v1 > v0)) return; const o = [A[v0 * 4], A[v0 * 4 + 1], A[v0 * 4 + 2]]; for (let v = v0; v < v1; v++) if (A[v * 4] === o[0] && A[v * 4 + 1] === o[1] && A[v * 4 + 2] === o[2]) { A[v * 4] = col[0]; A[v * 4 + 1] = col[1]; A[v * 4 + 2] = col[2]; } a.addUpdateRange(v0 * 4, (v1 - v0) * 4); a.needsUpdate = true;
   }

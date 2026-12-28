@@ -15,6 +15,18 @@ Il faut un navigateur récent avec WebGL 2.
 Au démarrage, `index.html` redemande chaque fichier au serveur : une version publiée est jouée tout de suite, même si le navigateur avait gardé l'ancienne.
 La date de la version est écrite en bas du menu.
 
+### Une partie n'est jamais perdue
+
+- `src/main.js` (`note`) écrit toutes les deux secondes où en est la partie ; si la page est coupée ou rechargée, le petit script en tête de `index.html` la reprend au même endroit, dans le même sens.
+- Une coupure nette (sans adieu de la page) veut dire que le téléphone manquait de mémoire : l'affichage est allégé pendant trois jours, et le menu le dit à côté de la version.
+- `go` peut être appelé deux fois de suite (le menu charge déjà une ville) : le départ dépassé s'arrête (`tour`).
+
+### Mémoire
+
+Un téléphone coupe la page au-delà d'une certaine mémoire. Tout ce qui est gardé a donc une limite : tuiles brutes, fonds et quartiers traduits dans `src/worker.js` (`serre` : réglage téléphone),
+relief (`src/dem.js`), routes laissées derrière (`onLost` dans `src/world.js`), murs quittés (`sweep` dans `src/street.js`). Un maillage ou une image parti dans la carte graphique
+perd sa copie en mémoire (`livre` et `rend` dans `src/geo.js`) : pour relire un attribut plus tard, il faut le nommer dans `garde` (`World.geo`).
+
 Commandes : flèches ou ZQSD/WASD, espace pour le frein à main ; boutons à l'écran sur téléphone.
 
 ## D'où vient le décor

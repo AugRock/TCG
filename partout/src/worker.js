@@ -8,15 +8,15 @@ import { Imagery } from './imagery.js';
 import { place, proches, tablier } from './lieux.js';
 import { Lidar, refine, trees as laserTrees } from './lidar.js';
 
-let F, dem, demFar, src, img, lidar, cc = '';
+let F, dem, demFar, src, img, lidar, cc = '', serre = false, villes = 8; // serre : téléphone, on garde le strict nécessaire en mémoire ; villes : quartiers gardés
 const city = new Map(), bases = new Map();
 
 const lru = (m, k, max, make) => { if (m.has(k)) { const v = m.get(k); m.delete(k); m.set(k, v); return v; } const v = make(); m.set(k, v); if (m.size > max) m.delete(m.keys().next().value); return v; };
-const baseTile = (z, x, y) => lru(bases, `${z}/${x}/${y}`, 24, async () => parseBase(src, await src.raw('base', z, x, y), z, x, y));
+const baseTile = (z, x, y) => lru(bases, `${z}/${x}/${y}`, serre ? 8 : 12, async () => parseBase(src, await src.raw('base', z, x, y), z, x, y));
 
 // plein : avec les lieux connus (commerces, monuments), utiles seulement autour de la voiture ; très lourds dans les grandes villes
 async function cityTile(tx, ty, plein) {
-  const t = await lru(city, `${tx}/${ty}`, 14, async () => {
+  const t = await lru(city, `${tx}/${ty}`, villes, async () => {
     const [bt, tt, base, at] = await Promise.all([src.raw('buildings', 14, tx, ty), src.raw('transportation', 14, tx, ty), baseTile(13, tx >> 1, ty >> 1), cc ? null : src.raw('addresses', 14, tx, ty)]);
     const s = F.tileSize(14), [ox, oz] = F.tileOrigin(14, tx, ty); await dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200);
     if (!cc) cc = countryOf(at) || countryOf(null, await src.raw('places', 14, tx, ty)) || cc;
@@ -95,7 +95,7 @@ function boxBlur(a, w, r) {
 }
 
 async function cityChunk({ x, y, lod }) {
-  const s = F.tileSize(16), [ox, oz] = F.tileOrigin(16, x, y), B = [ox, oz, ox + s, oz + s], [t, las] = await Promise.all([cityTile(x >> 2, y >> 2, !lod), Promise.race([lidar.get(x, y, lod), new Promise(r => setTimeout(r, lod ? 7000 : 4500))])]), near = (q, m) => q[0] > ox - m && q[1] > oz - m && q[0] < ox + s + m && q[1] < oz + s + m;
+  const s = F.tileSize(16), [ox, oz] = F.tileOrigin(16, x, y), B = [ox, oz, ox + s, oz + s], [t, las] = await Promise.all([cityTile(x >> 2, y >> 2, !lod).then(t => dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200).then(() => t)), Promise.race([lidar.get(x, y, lod), new Promise(r => setTimeout(r, lod ? 7000 : 4500))])]), near = (q, m) => q[0] > ox - m && q[1] > oz - m && q[0] < ox + s + m && q[1] < oz + s + m;
   const list = t.list.filter(b => b.cx >= ox && b.cz >= oz && b.cx < ox + s && b.cz < oz + s), out = { ox, oz, s, cc: t.cc }, tr = [];
   for (const b of list) { b.o ??= { ax: b.ax, roof: b.roof, eave: b.eave, rh: b.rh, H: b.H, fl: b.fl, libre: null, lid: null, dirL: null }; Object.assign(b, b.o); if (las) refine(b, las, dem, lod, t.list); if (b.corps && !b.lid && !b.libre && b.A > 250) { let h = 0, n = 0; for (const q of t.list.concat(b.hors)) if (q.par === b && q.minH < 3 && q.H) { h += (q.eave || q.H) * q.A; n += q.A; } if (n) { b.eave = b.H = clamp(h / n * .8, 4, 60); b.rh = 0; b.roof = 'flat'; b.fl = Math.max(1, Math.round(b.eave / (b.fh || 3.3))); b.lid = { t: 'flat' }; } } } // on repart toujours des données de la carte
   const put = g => { for (const k in g) if (g[k]?.buffer) tr.push(g[k].buffer); return g; };
@@ -241,7 +241,7 @@ async function nav({ x, y }) { // réseau routier d'une tuile, pour la carte, le
 let ready; onmessage = async e => {
   const { id, type } = e.data;
   try {
-    if (type === 'init') { F = new Frame(e.data.lat, e.data.lon); dem = new Dem(F, demZoom(F)); demFar = {}; src = new TileSource(e.data.release, F); img = new Imagery(e.data.imagery); lidar = new Lidar(F, e.data.fin); city.clear(); bases.clear(); postMessage({ id, r: 1 }); return; }
+    if (type === 'init') { serre = !!e.data.serre; villes = e.data.villes || 8; F = new Frame(e.data.lat, e.data.lon); dem = new Dem(F, demZoom(F)); demFar = {}; src = new TileSource(e.data.release, F, serre ? 6 : 12); img = new Imagery(e.data.imagery); lidar = new Lidar(F, e.data.fin); city.clear(); bases.clear(); postMessage({ id, r: 1 }); return; }
     const [r, tr] = await { terrain, city: cityChunk, nav }[type](e.data); postMessage({ id, r }, tr);
   } catch (err) { postMessage({ id, err: String(err?.stack || err) }); }
 };
