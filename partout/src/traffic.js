@@ -6,6 +6,8 @@ import { hash, clamp, lerp } from './geo.js';
 import { leftHand } from './roads.js';
 
 const COL = ['#c9cbcc', '#8b8f93', '#1d1f22', '#f1f1ee', '#3b4650', '#7a1f1f', '#27446b', '#e7e7e3', '#596b78', '#a33a2a'], KIND = ['hatch', 'suv', 'sedan', 'van'], LEN = [4.05, 4.45, 4.65, 5];
+// Écart au milieu de la rue pour rouler dans sa file, sans toucher les voitures garées. d : sens de marche, lane : file sur une voie à sens unique
+export function voie(r, d, lane, lh) { const g = r.pk?.[0] || 0, b = r.pk?.[1] || 0, m = (g - b) / 2 * d, f = r.w - g - b; return r.oneway ? m + (f > 6.4 ? f / 4 * lane : 0) : m + Math.max(f / 4, 1.05) * (lh ? -1 : 1); }
 export class Traffic {
   constructor(scene, world, max) {
     this.w = world; this.max = max; this.roads = []; this.ends = new Map(); this.cars = []; const mat = carMaterial();
@@ -15,7 +17,7 @@ export class Traffic {
   add(nav) { for (const r of nav.roads) if (r.drive && !r.tun && r.rank >= 3 && r.sub !== 'driveway' && r.sub !== 'parking_aisle' && r.p.length >= 4) { const id = this.roads.length, n = r.p.length / 2, L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + Math.hypot(r.p[i * 2] - r.p[i * 2 - 2], r.p[i * 2 + 1] - r.p[i * 2 - 1])); r.L = L; r.len = L[n - 1]; r.lh = leftHand(nav.cc); if (r.len < 4) continue; this.roads.push(r); for (const e of [0, 1]) { const k = this.key(r, e); (this.ends.get(k) || this.ends.set(k, []).get(k)).push([id, e]); } } }
   key(r, e) { const i = e ? r.p.length - 2 : 0; return Math.round(r.p[i] / 1.2) * 1048576 + Math.round(r.p[i + 1] / 1.2); }
   at(r, s) { const L = r.L; let i = 1; while (i < L.length - 1 && L[i] < s) i++; const t = clamp((s - L[i - 1]) / Math.max(.01, L[i] - L[i - 1]), 0, 1), a = i * 2 - 2; return [r.p[a] + (r.p[a + 2] - r.p[a]) * t, r.p[a + 1] + (r.p[a + 3] - r.p[a + 1]) * t, r.p[a + 2] - r.p[a], r.p[a + 3] - r.p[a + 1]]; }
-  pose(c, s = c.s) { const r = this.roads[c.r], q = this.at(r, c.d > 0 ? s : r.len - s), l = Math.hypot(q[2], q[3]) || 1, tx = q[2] / l * c.d, tz = q[3] / l * c.d, o = (r.oneway ? (r.w > 6.4 ? r.w / 4 * c.lane : 0) : r.w / 4) * (r.lh ? -1 : 1); return [q[0] - tz * o, q[1] + tx * o, tx, tz]; }
+  pose(c, s = c.s) { const r = this.roads[c.r], q = this.at(r, c.d > 0 ? s : r.len - s), l = Math.hypot(q[2], q[3]) || 1, tx = q[2] / l * c.d, tz = q[3] / l * c.d, o = voie(r, c.d, c.lane, r.lh); return [q[0] - tz * o, q[1] + tx * o, tx, tz]; }
   spawn(px, pz, near) { for (let k = 0; k < 24; k++) { const i = Math.floor(Math.random() * this.roads.length), r = this.roads[i]; if (!r || Math.random() > r.rank / 8) continue; const d = r.oneway || (Math.random() < .5 ? 1 : -1), c = { r: i, d, s: Math.random() * r.len, v: 6, lane: Math.random() < .5 ? 1 : -1, k: Math.floor(Math.random() ** 1.6 * 4), c: Math.floor(Math.random() * COL.length), id: Math.random() }, p = this.pose(c), D = Math.hypot(p[0] - px, p[1] - pz); if (D > 330 || D < (near ? 28 : 150) || this.cars.some(o => Math.hypot(o.x - p[0], o.z - p[1]) < 14)) continue; c.x = p[0]; c.z = p[1]; c.a = Math.atan2(-p[3], p[2]); c.y = this.w.ground(c.x, c.z)[0]; this.cars.push(c); return; } }
   update(dt, car, cam) { // cam : une voiture qui passerait dans la caméra n'est pas dessinée
     const px = car.x, pz = car.z; if (this.roads.length && this.cars.length < this.max) { this.spawn(px, pz, !this.init); if (this.cars.length > this.max * .7) this.init = true; }

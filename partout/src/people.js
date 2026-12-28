@@ -48,7 +48,7 @@ export class People {
       C.push(...c.wk); if (c.sits) for (let i = 0; i < c.sits.length; i += 5) S.push([Math.hypot(c.sits[i] - px, c.sits[i + 2] - pz), c.sits, i, c]);
     }
     this.C = C.filter(k => { for (let i = 0; i < k.n; i++) if (Math.hypot(k.p[i * 3] - px, k.p[i * 3 + 2] - pz) < 100) return true; }); this.S = S.filter(s => s[0] < 95).sort((a, b) => a[0] - b[0]);
-    this.dens = this.C.reduce((s, k) => s + k.L * k.w, 0) / 15;
+    this.dens = this.C.reduce((s, k) => s + k.L * k.w, 0) / 32;
   }
   naitre(px, pz, tot) {
     let t = Math.random() * tot, k = null; for (k of this.C) if ((t -= k.L * k.w) < 0) break; if (!k) return; const i = Math.floor(Math.random() * (k.n - 1)), u = Math.random(), a = i * 3, p = k.p, x = lerp(p[a], p[a + 3], u), z = lerp(p[a + 2], p[a + 5], u), D = Math.hypot(x - px, z - pz); if (D > 92 || D < (this.plein ? 45 : 7) || (x - px) * this.cx + (z - pz) * this.cz < -12 && Math.random() < .75) return; // surtout devant la voiture

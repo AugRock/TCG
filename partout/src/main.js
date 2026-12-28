@@ -4,7 +4,7 @@ import { makeMaterials, U } from './materials.js';
 import { Engine } from './engine.js';
 import { World } from './world.js';
 import { Car, CARS, Sound } from './car.js';
-import { Traffic } from './traffic.js';
+import { Traffic, voie } from './traffic.js';
 import { People } from './people.js';
 import { Monuments } from './monuments.js';
 import { latestRelease } from './tiles.js';
@@ -15,9 +15,9 @@ import { Street } from './street.js';
 
 const $ = i => document.getElementById(i), Pq = new URLSearchParams(location.search), touch = matchMedia('(hover:none) and (pointer:coarse)').matches;
 const QUAL = {
-  high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 34, gens: 110, photo: 8, photoR: 125, pages: 12 },
-  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 24, gens: 96, photo: 6, photoR: 95, pages: 9 },
-  low: { workers: 2, near: 230, far: 850, map: 512, shadow: 2048, shadowR: 75, msaa: 4, bloom: 0, dpr: 2, tex: 256, cars: 14, gens: 72, photo: 3, photoR: 70, pages: 8 },
+  high: { workers: 3, near: 460, far: 2000, map: 1024, shadow: 4096, shadowR: 140, msaa: 4, bloom: 1, dpr: 1.5, tex: 512, cars: 28, gens: 54, photo: 8, photoR: 125, pages: 12 },
+  med: { workers: 3, near: 320, far: 1300, map: 1024, shadow: 2048, shadowR: 100, msaa: 4, bloom: 1, dpr: 1.25, tex: 512, cars: 20, gens: 46, photo: 6, photoR: 95, pages: 9 },
+  low: { workers: 2, near: 230, far: 850, map: 512, shadow: 2048, shadowR: 75, msaa: 4, bloom: 0, dpr: 2, tex: 256, cars: 12, gens: 34, photo: 3, photoR: 70, pages: 8 },
 };
 const cores = navigator.hardwareConcurrency || 4, qn = Pq.get('q') || (touch ? 'low' : cores >= 8 ? 'high' : 'med'), Q = { ...QUAL[qn] || QUAL.med }; Q.workers = Math.min(Q.workers, Math.max(1, cores - 1)); for (const k in Q) if (Pq.has(k)) Q[k] = +Pq.get(k);
 
@@ -63,10 +63,10 @@ function spawn(x = 0, z = 0) {
     for (let s = Math.min(6, T / 2); s <= T; s += 9) { const q = at(s), d = Math.hypot(q[0] - x, q[1] - z); if (best && d > best.c + 40) continue;
       for (const dir of r.oneway ? [r.oneway] : [1, -1]) {
         const l = Math.hypot(q[2], q[3]) || 1, tx = q[2] / l * dir, tz = q[3] / l * dir, e = at(s + dir * 28), room = Math.min(28, dir > 0 ? T - s : s), el = Math.hypot(e[2], e[3]) || 1, turn = 1 - (e[2] * tx + e[3] * tz) * dir / el, ahead = d > 8 ? -((x - q[0]) * tx + (z - q[1]) * tz) / d : 0;
-        const c = d + (28 - room) * 1.1 + turn * 40 + (r.rank < 3 ? 45 : r.rank < 4 ? 15 : r.rank > 7 ? 30 : 0) + (r.w < 3.4 ? 18 : 0) + ahead * 14 + (mo ? 22 * (1 - ((mo.x - q[0]) * tx + (mo.z - q[1]) * tz) / (Math.hypot(mo.x - q[0], mo.z - q[1]) || 1)) : 0) + (want !== null ? 60 * (1 - (tx * Math.sin(want) - tz * Math.cos(want))) : 0); if (!best || c < best.c) best = { c, d, r, x: q[0], z: q[1], tx, tz, cc: n.cc };
+        const c = d + (28 - room) * 1.1 + turn * 40 + (r.rank < 3 ? 45 : r.rank < 4 ? 15 : r.rank > 7 ? 30 : 0) + (r.w < 3.4 ? 18 : 0) + ahead * 14 + (mo ? 22 * (1 - ((mo.x - q[0]) * tx + (mo.z - q[1]) * tz) / (Math.hypot(mo.x - q[0], mo.z - q[1]) || 1)) : 0) + (want !== null ? 60 * (1 - (tx * Math.sin(want) - tz * Math.cos(want))) : 0); if (!best || c < best.c) best = { c, d, r, x: q[0], z: q[1], tx, tz, dir, cc: n.cc };
       } }
   }
-  const b = best; if (!b || b.d > 1500 && !x) return; spawned = true; const o = (b.r.oneway ? (b.r.w > 9 ? b.r.w / 2 - b.r.w / Math.round(b.r.w / 3.4) * 1.5 : 0) : Math.min(b.r.w / 4, 2.4)) * (LH.has(b.cc) ? -1 : 1);
+  const b = best; if (!b || b.d > 1500 && !x) return; spawned = true; const o = b.r.oneway && b.r.w > 9 ? (b.r.w / 2 - b.r.w / Math.round(b.r.w / 3.4) * 1.5) * (LH.has(b.cc) ? -1 : 1) : voie(b.r, b.dir, 0, LH.has(b.cc));
   depart(b.x - b.tz * o, b.z + b.tx * o, Math.atan2(-b.tz, b.tx), b.r.pont);
 }
 // Pose la voiture en faisant place nette : rien de garé ni en circulation sur l'emplacement

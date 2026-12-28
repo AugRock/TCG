@@ -58,7 +58,7 @@ export class World {
     const rim = []; for (let i = 0; i < N; i++) rim.push(i); for (let j = 0; j < N; j++) rim.push(j * K + N); for (let i = N; i > 0; i--) rim.push(N * K + i); for (let j = N; j > 0; j--) rim.push(j * K); const b0 = K * K; rim.forEach(k => { P.push(P[k * 3], P[k * 3 + 1] - sk, P[k * 3 + 2]); NR.push(NR[k * 3], NR[k * 3 + 1], NR[k * 3 + 2]); UV.push(UV[k * 2], UV[k * 2 + 1]); }); rim.forEach((k, i) => { const m = (i + 1) % rim.length; I.push(k, rim[m], b0 + m, k, b0 + m, b0 + i); });
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(NR, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
     const tex = (b, srgb) => { const t = new THREE.CanvasTexture(b); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t; };
-    const m = this.M.terrain(), u = m.userData.u = {}; n.tex = [tex(r.color, true), tex(r.mask, false)]; const old = m.onBeforeCompile; m.onBeforeCompile = (sh, rr) => { old(sh, rr); sh.uniforms.uCol.value = n.tex[0]; sh.uniforms.uWat.value = n.tex[1]; sh.uniforms.uOrtho.value = r.ortho ? 1 : 0; if (u.mask) { sh.uniforms.uCity.value = 1; sh.uniforms.uMask.value = u.mask; sh.uniforms.uBox.value.copy(u.box); } u.sh = sh; };
+    const m = this.M.terrain(), u = m.userData.u = {}; n.tex = [tex(r.color, true), tex(r.mask, false)]; const old = m.onBeforeCompile; m.onBeforeCompile = (sh, rr) => { old(sh, rr); sh.uniforms.uCol.value = n.tex[0]; sh.uniforms.uWat.value = n.tex[1]; sh.uniforms.uOrtho.value = r.ortho ? 1 : 0; sh.uniforms.uVert.value = this.vert ??= this.f.lat > 42.5 && this.f.lat < 60 && this.f.lon > -11 && this.f.lon < 25 ? 1 : 0; sh.uniforms.uFin.value = u.fin || 0; if (u.mask) { sh.uniforms.uCity.value = 1; sh.uniforms.uMask.value = u.mask; sh.uniforms.uBox.value.copy(u.box); } u.sh = sh; };
     // l'image a son origine en haut : v=0 en haut
     for (let i = 0; i < UV.length / 2; i++) g.attributes.uv.setY(i, 1 - g.attributes.uv.getY(i));
     n.mesh = new THREE.Mesh(g, m); n.mesh.position.set(r.ox, 0, r.oz); n.mesh.receiveShadow = true; n.mesh.visible = false; n.ortho = r.ortho; n.w = r.s; this.root.add(n.mesh); n.mesh.updateMatrixWorld(); n.mesh.matrixAutoUpdate = false; this.ortho ||= r.ortho;
@@ -68,10 +68,11 @@ export class World {
       const n = this.nodes.get('16/' + c.x + '/' + c.y), vis = !!n?.mesh?.visible, full = c.lod === 0 && vis; let trou = !vis; for (let z = 15; z > 9 && trou; z--) if (this.nodes.get(z + '/' + (c.x >> (16 - z)) + '/' + (c.y >> (16 - z)))?.mesh?.visible) trou = false; c.ok = full; if (c.ground) c.ground.visible = vis || trou; // sans relief chargé dessous, le sol des rues s'affiche seul
       c.photo = null; for (let z = 16; z > 12 && !c.photo; z--) { const m = this.nodes.get(z + '/' + (c.x >> (16 - z)) + '/' + (c.y >> (16 - z))); if (m?.mesh && m.ortho) c.photo = m; } // vraie couleur des toits
       if (c.roofU) { const n = c.photo; c.roofU.uCol.value = n ? n.tex[0] : null; n ? c.roofU.uBoxO.value.set(n.mesh.position.x, n.mesh.position.z, 1 / n.w, 1) : c.roofU.uBoxO.value.set(0, 0, 0, 0); }
-      if (n?.mesh) { const u = n.mesh.material.userData.u, on = full ? c.maskTex : null; if (u.mask !== on) { u.mask = on; u.box = on ? new THREE.Vector4(c.ox, c.oz, 1 / c.s, 0) : null; if (u.sh) { u.sh.uniforms.uCity.value = on ? 1 : 0; u.sh.uniforms.uMask.value = on; if (on) u.sh.uniforms.uBox.value.copy(u.box); } } }
+      if (n?.mesh) { n.fond ??= n.mesh.geometry; const g = full && c.land || n.fond; if (n.mesh.geometry !== g) n.mesh.geometry = g; } // de près, le sol cousu aux routes remplace la grille
+      if (n?.mesh) { const u = n.mesh.material.userData.u, on = full ? c.maskTex : null; if (u.mask !== on) { u.mask = on; u.box = on ? new THREE.Vector4(c.ox, c.oz, 1 / c.s, 0) : null; u.fin = on && c.land ? 1 : 0; if (u.sh) { u.sh.uniforms.uFin.value = u.fin; u.sh.uniforms.uCity.value = on ? 1 : 0; u.sh.uniforms.uMask.value = on; if (on) u.sh.uniforms.uBox.value.copy(u.box); } } }
     }
   }
-  freeNode(n) { if (n.mesh) { this.root.remove(n.mesh); n.mesh.geometry.dispose(); n.mesh.material.dispose(); n.tex.forEach(t => { t.image?.close?.(); t.dispose(); }); n.mesh = null; } }
+  freeNode(n) { if (n.mesh) { this.root.remove(n.mesh); (n.fond || n.mesh.geometry).dispose(); n.fond = null; n.mesh.material.dispose(); n.tex.forEach(t => { t.image?.close?.(); t.dispose(); }); n.mesh = null; } }
   loadCell(c, lod) { c.pend = lod; this.call('city', { x: c.x, y: c.y, lod }, c.x >> 2, c.y >> 2).then(r => { if (c.pend === lod) c.pend = undefined; if (c.dead || c.want !== lod && c.lod !== undefined) return; this.buildCell(c, r, lod); }, e => { c.pend = undefined; c.fail = (c.fail || 0) + 1; if (c.fail > 2) c.lod = lod; this.errors.push(e); }); }
 
   geo(d, attrs) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(d.nr, 4, true)); for (const [n, k, s, nm] of attrs) g.setAttribute(n, new THREE.BufferAttribute(d[k], s, nm)); g.setIndex(new THREE.BufferAttribute(d.i, 1)); return g; }
@@ -86,6 +87,7 @@ export class World {
     const wm = d.wall.n ? add(this.geo(d.wall, BA), M.wall, { cast: !lod, chunk: CU }) : null; if (d.roof.n) add(this.geo(d.roof, BA), M.roof, { cast: !lod, chunk: PH }); const rm = d.rail ? add(this.geo(d.rail, BA), M.rail) : null; let sm = null;
     if (lod === 0) {
       const gr = new THREE.Group(); G.add(gr); c.nextGround = gr;
+      if (d.land) { const l = new THREE.BufferGeometry(), uv = new Float32Array(d.land.n * 2); for (let i = 0; i < d.land.n; i++) { uv[i * 2] = d.land.pos[i * 3] / d.s; uv[i * 2 + 1] = d.land.pos[i * 3 + 2] / d.s; } l.setAttribute('position', new THREE.BufferAttribute(d.land.pos, 3)); l.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); l.setIndex(new THREE.BufferAttribute(d.land.i, 1)); c.nextLand = l; }
       if (d.ground.n) add(this.geo(d.ground, [['aK', 'k', 1]]), M.ground, { chunk: CU, to: gr }); if (d.marks) add(this.geo(d.marks, [['aK', 'k', 1]]), M.marks, { chunk: CU, to: gr }).renderOrder = 1;
       if (d.water) { const w = add(this.geo(d.water, []), M.water, { to: gr }); w.castShadow = false; }
       this.props(G, d, add); if (d.signs.length) sm = signAtlas(G, d, U);
@@ -95,8 +97,8 @@ export class World {
       c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, walks: d.walks, sits: d.sits, wk: null, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
     } else c.next = { col: null, surf: null, decks: null, fac: null, walks: null, sits: null, wk: null };
     this.plant(G, d, lod);
-    if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; Object.assign(c, c.next); if (lod) c.lamps = null;
-    G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); G.updateMatrixWorld(true); this.root.add(G); this.link();
+    if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; const vieux = c.land; c.land = c.nextLand || null; c.nextLand = null; Object.assign(c, c.next); if (lod) c.lamps = null;
+    G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); G.updateMatrixWorld(true); this.root.add(G); this.link(); vieux?.dispose();
   }
   plant(G, d, lod) {
     const by = Array.from({ length: 8 }, () => []), m = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3(); for (let i = 0; i < d.trees.length; i += 7) by[d.trees[i + 4]].push(i);
@@ -133,7 +135,7 @@ export class World {
     }
   }
   freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.userData.ownMat) o.material.dispose(); if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry)) { if (!o.isInstancedMesh) o.geometry.dispose(); else o.geometry.deleteAttribute?.('aSeed'); } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
-  free(c) { c.dead = true; this.carsDirty = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); }
+  free(c) { c.dead = true; this.carsDirty = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); if (c.land) { const n = this.nodes.get('16/' + c.x + '/' + c.y); if (n?.mesh && n.fond) n.mesh.geometry = n.fond; c.land.dispose(); c.land = null; } }
 
   cellAt(x, z) { const [a, b] = this.f.tileAt(16, x, z); return this.cells.get(Math.floor(a) + '/' + Math.floor(b)); }
   // Hauteur et nature du sol sous un point ; y sert à choisir entre le pont et ce qui passe dessous

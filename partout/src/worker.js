@@ -124,8 +124,8 @@ async function cityChunk({ x, y, lod }) {
   }
 
   const g = buildGround(t.net, base, dem, B, t.cc, t.J.filter(j => near(j, 30)), list);
-  out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks;
-  out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.blds = new Uint32Array(bg.blds); tr.push(out.blds.buffer); out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
+  out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks; if (g.land.i.length) { const l = g.land.pack(ox, oz); out.land = { n: l.n, pos: l.pos, i: l.i }; tr.push(l.pos.buffer, l.i.buffer); }
+  out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.blds = new Uint32Array(bg.blds); tr.push(out.blds.buffer); if (g.glis.length) { const L = new Float32Array(bg.edges.length + g.glis.length); L.set(bg.edges); L.set(g.glis, bg.edges.length); bg.edges = L; } out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
 
   // carte d'occupation du morceau (1,6 m/px) : sert à placer arbres et voitures, et à connaître la surface sous les roues
   const R = 512, oc = canvas(R, R), o = oc.getContext('2d', { willReadFrequently: true }); o.setTransform(R / s, 0, 0, R / s, -ox * R / s, -oz * R / s);
@@ -187,21 +187,23 @@ async function cityChunk({ x, y, lod }) {
   // chemins des passants : trottoirs, rues piétonnes et allées, plus fréquentés devant les commerces
   const walks = [], sg2 = new EdgeGrid(24); for (const b of list) { const m = shops.get(b); if (m) for (const ei of m.keys()) { const a = b.ring[ei]; sg2.add(a[0], a[1], a[0], a[1], 0); } }
   const file = (pts, o, poids) => { let c = [], vit = 0; const fin = () => { if (c.length >= 9) walks.push(poids * (1 + Math.min(4, vit / (c.length / 3) * 1.1)), c.length / 3, ...c); c = []; vit = 0; }; const Q = resample(pts, 5); for (let i = 0; i < Q.length; i++) { const p = Q[Math.max(0, i - 1)], n = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(n[0] - p[0], n[1] - p[1]) || 1, X = Q[i][0] - (n[1] - p[1]) / l * o, Z = Q[i][1] + (n[0] - p[0]) / l * o; if (!inB(X, Z) || !sol(X, Z)) { fin(); continue; } c.push(X, dem.h(X, Z) + (at(X, Z) === 2 ? .13 : .06), Z); sg2.near(X, Z, 18, () => { vit += .5; }); } fin(); };
-  for (const q of g.segs) { const r = q.r; if (r.drive ? r.sub === 'driveway' : !r.walk && r.cls !== 'pedestrian') continue; if (r.drive) { const u = .12 + (r.urban || 0) * 1.5; for (const [sg, l] of [[1, r.sr], [-1, r.sl]]) if (l > .5) file(q.pts, sg * (q.w / 2 + clamp(l * .55, .4, 1.4)), u); } else if (r.cls === 'pedestrian') for (const o of [-1.7, 1.7]) file(q.pts, o, 1.8); else if (r.cls !== 'steps') file(q.pts, 0, list.length > 8 ? .4 : .05); }
+  for (const q of g.segs) { const r = q.r; if (r.drive ? r.sub === 'driveway' : !r.walk && r.cls !== 'pedestrian') continue; if (r.drive) { const u = .02 + (r.urban || 0) * 1.4; for (const [sg, l] of [[1, r.sr], [-1, r.sl]]) if (l > .5) file(q.pts, sg * (q.w / 2 + clamp(l * .55, .4, 1.4)), u); } else if (r.cls === 'pedestrian') for (const o of [-1.7, 1.7]) file(q.pts, o, 1.8); else if (r.cls !== 'steps' && r.cls !== 'cycleway') file(q.pts, 0, list.length > 8 ? .22 : .01); }
   out.walks = new Float32Array(walks); out.sits = new Float32Array(sits); tr.push(out.walks.buffer, out.sits.buffer);
   out.props = {}; for (const k in props) { out.props[k] = new Float32Array(props[k]); tr.push(out.props[k].buffer); }
   out.lamps = new Float32Array(lamps.flat());
 
   // voitures garées
   const cars = [], park = (X, Z, rot) => { if (inB(X, Z)) cars.push(X, dem.h(X, Z), Z, rot, hash(X * 5, Z * 5)); };
-  for (const q of g.dr) {
-    const r = q.r; if (!r.sl || r.rank > 6 || r.sub === 'driveway' || r.w < 4.3 || lenOf(q.pts) < 18) continue; const both = q.w >= (r.oneway ? 7 : 8.4);
-    for (const sg of both ? [1, -1] : [r.seed < .5 ? 1 : -1]) g.walk(q.pts, 5.9, (X, Z, tx, tz) => { if (hash(X * 7, Z * 7) > .7 || g.blocked(X, Z, 6)) return; const k = q.w / 2 - .98, px = X - tz * k * sg, pz = Z + tx * k * sg; if (at(px, pz) === 3) park(px, pz, Math.atan2(-tz, tx) + ((lh ? -sg : sg) > 0 || r.oneway ? 0 : Math.PI)); });
+  const arb = new EdgeGrid(12); for (let i = 0; i < trees.length; i += 7) if (trees[i + 4] % 4 < 3) arb.add(trees[i], trees[i + 2], trees[i], trees[i + 2], 0); for (const [X, Z] of lamps) arb.add(X, Z, X, Z, 0);
+  for (const q of g.dr) { // par petits groupes, jamais une file continue ; la chaussée garde la place de se croiser
+    const r = q.r; if (!r.pk || lenOf(q.pts) < 18) continue; const [a, b, e] = r.pk, taux = .3 + hash(r.seed * 31, 2) * .45;
+    for (const [sg, k0] of [[1, b], [-1, a]]) if (k0) g.walk(q.pts, 5.9, (X, Z, tx, tz) => { if (hash(X * 7, Z * 7) > .82 || hash(Math.floor(X / 26) + sg * 9, Math.floor(Z / 26)) > taux || g.blocked(X, Z, 6)) return; const k = q.w / 2 + e - .97, px = X - tz * k * sg, pz = Z + tx * k * sg, c = q.w / 2 + e + .25; if (at(X - tz * (q.w / 2 - .4) * sg, Z + tx * (q.w / 2 - .4) * sg) !== 3) return; for (const u of [-1.8, 0, 1.8]) { const m = at(X - tz * c * sg + tx * u, Z + tx * c * sg + tz * u); if (m === 5 || m === 4) return; }
+      let ok = true; arb.near(px, pz, 3, t => { const dx = t[0] - px, dz = t[1] - pz; if (Math.abs(dx * tx + dz * tz) < 2.6 && Math.abs(-dx * tz + dz * tx) < 1.3) ok = false; }); if (ok && inB(px, pz)) { park(px, pz, Math.atan2(-tz, tx) + ((lh ? -sg : sg) > 0 || r.oneway ? 0 : Math.PI)); if (e) cars[cars.length - 4] += .07; } });
   }
   for (const { p } of g.lots) {
     const r = p.ring; if (r.length < 3) continue; let bl = 0, d = [1, 0]; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > bl) { bl = l; d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; } }
     let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const q of r) { const u = q[0] * d[0] + q[1] * d[1], v = -q[0] * d[1] + q[1] * d[0]; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-    const pos = (u, v) => [u * d[0] - v * d[1], u * d[1] + v * d[0]], a = Math.atan2(-d[1], d[0]), W = v1 - v0, put2 = (u, v, rot) => { const [X, Z] = pos(u, v); if (inside(r, X, Z) && !p.holes.some(h => inside(h, X, Z)) && hash(X * 7, Z * 7) < .62) park(X, Z, rot); };
+    const pos = (u, v) => [u * d[0] - v * d[1], u * d[1] + v * d[0]], a = Math.atan2(-d[1], d[0]), W = v1 - v0, put2 = (u, v, rot) => { const [X, Z] = pos(u, v); if (inside(r, X, Z) && !p.holes.some(h => inside(h, X, Z)) && hash(X * 7, Z * 7) < .5 && hash(Math.floor(X / 17), Math.floor(Z / 17)) < .62) park(X, Z, rot); };
     if (W < 3.6) for (let u = u0 + 2.8; u < u1 - 2; u += 5.6) put2(u, (v0 + v1) / 2, a);
     else if (W < 7.5) for (let u = u0 + 1.4; u < u1 - 1; u += 2.6) put2(u, (v0 + v1) / 2, a + Math.PI / 2);
     else for (let v = v0 + 2.7; v < v1 - 2; v += 16) for (const dv of [0, 11]) if (v + dv < v1 - 2) for (let u = u0 + 1.8; u < u1 - 1; u += 2.6) if (u - u0 > 6 && u1 - u > 6 || dv === 0) put2(u, v + dv, a + (dv ? -1 : 1) * Math.PI / 2);
@@ -220,20 +222,18 @@ async function cityChunk({ x, y, lod }) {
   }
   out.signs = signs;
 
-  // masque du sol : trous (eau, chaussée), lumière des lampadaires, ombre au pied des bâtiments
-  const M = 512, mask = new Uint8ClampedArray(M * M * 4), ao = new Float32Array(M * M), hole = canvas(M, M), hc = hole.getContext('2d', { willReadFrequently: true }); hc.setTransform(M / s, 0, 0, M / s, -ox * M / s, -oz * M / s);
-  hc.fillStyle = '#f00'; const HP = (P, d) => { hc.beginPath(); for (const r of d ? off(P, d) : P) { path(hc, fromC(r)); hc.closePath(); } hc.fill('evenodd'); };
-  HP(union([...g.hard, ...g.side, ...g.green, ...g.ped]), -.35); HP(g.water, 0); const hd = hc.getImageData(0, 0, M, M).data;
+  // masque du sol : lumière des lampadaires, ombre au pied des bâtiments
+  const M = 512, mask = new Uint8ClampedArray(M * M * 4), ao = new Float32Array(M * M);
   for (let i = 0; i < M * M; i++) ao[i] = surf[i] === 5 ? 1 : 0; boxBlur(ao, M, 2); boxBlur(ao, M, 3); const town = new Float32Array(M * M); for (let i = 0; i < M * M; i++) town[i] = surf[i] === 5 ? 1.15 : surf[i] === 3 || surf[i] === 2 || surf[i] === 6 ? .8 : surf[i] === 1 ? -.3 : 0; boxBlur(town, M, 26); boxBlur(town, M, 16);
   const lt = new Float32Array(M * M), px = M / s; for (const [X, Z] of lamps) { const cx = (X - ox) * px, cz = (Z - oz) * px, rr = 17 * px; for (let j = Math.max(0, cz - rr | 0); j < Math.min(M, cz + rr); j++) for (let i = Math.max(0, cx - rr | 0); i < Math.min(M, cx + rr); i++) { const d2 = ((i - cx) ** 2 + (j - cz) ** 2) / (px * px); lt[j * M + i] += 1 / (1 + d2 / 22) ** 1.5 * Math.max(0, 1 - d2 / 289); } }
-  for (let i = 0; i < M * M; i++) { mask[i * 4] = hd[i * 4 + 3]; mask[i * 4 + 1] = Math.min(255, lt[i] * 200 + clamp((town[i] - .45) / .4, 0, 1) * 34); mask[i * 4 + 2] = Math.min(255, ao[i] * 255); mask[i * 4 + 3] = clamp((town[i] - .34) / .2, 0, 1) * 255; }
+  for (let i = 0; i < M * M; i++) { mask[i * 4 + 1] = Math.min(255, lt[i] * 200 + clamp((town[i] - .45) / .4, 0, 1) * 34); mask[i * 4 + 2] = Math.min(255, ao[i] * 255); mask[i * 4 + 3] = clamp((town[i] - .34) / .2, 0, 1) * 255; }
   out.mask = mask; tr.push(mask.buffer);
   return [out, tr];
 }
 
 async function nav({ x, y }) { // réseau routier d'une tuile, pour la carte, les noms de rue et la circulation
   const t = await cityTile(x, y), roads = [];
-  for (const r of t.roads) if ((r.drive || r.cls === 'pedestrian') && r.len > 1) { const p = new Float32Array(r.pts.length * 2); r.pts.forEach((q, i) => { p[i * 2] = q[0]; p[i * 2 + 1] = q[1]; }); roads.push({ p, name: r.name, cls: r.cls, w: r.w, oneway: r.oneway, limit: r.limit, drive: r.drive, con: r.con, rank: r.rank, sub: r.sub, urban: r.urban, tun: r.fl.tunnel.length > 0, pont: r.fl.bridge.length > 0 }); }
+  for (const r of t.roads) if ((r.drive || r.cls === 'pedestrian') && r.len > 1) { const p = new Float32Array(r.nu.length * 2); r.nu.forEach((q, i) => { p[i * 2] = q[0]; p[i * 2 + 1] = q[1]; }); roads.push({ p, name: r.name, cls: r.cls, w: r.w, oneway: r.oneway, limit: r.limit, drive: r.drive, con: r.con, rank: r.rank, sub: r.sub, urban: r.urban, pk: r.pk, tun: r.fl.tunnel.length > 0, pont: r.fl.bridge.length > 0 }); }
   return [{ roads, cc: t.cc, box: [t.ox, t.oz, t.s], water: t.base.water.filter(w => w.poly[0].length > 3).map(w => w.poly[0].map(q => [Math.round(q[0]), Math.round(q[1])])).slice(0, 80) }, []];
 }
 

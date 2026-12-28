@@ -41,6 +41,8 @@ const V3 = c => `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`;
 // Facettes : pavage de triangles, chacun légèrement plus clair ou plus foncé que ses voisins
 const FACET = 'float facet(vec2 p,float s){p/=s;vec2 q=p+(p.x+p.y)*.366;q+=.22*sin(q.yx*1.7);vec2 i=floor(q),f=q-i;return h21(i+step(f.x,f.y)*.371);}';
 // Vitre : aplat sombre, reflet en biais, lumière chaude derrière à la nuit tombée
+// couleur de la photo aérienne remise dans des tons de dessin ; hors des villes, un gris neutre au bord des routes est de l'herbe vue d'avion
+const TEINTE = 'vec3 teinte(vec3 c,float ph,float herbe){float l=dot(c,vec3(.3,.59,.11));if(ph>.5){float gn=(c.g-max(c.r,c.b))/max(l,.01),sat=(max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)))/max(l,.01),ne=herbe*(1.-smoothstep(.32,.7,sat))*smoothstep(.02,.05,l)*(1.-smoothstep(.42,.6,l))*step(c.r,c.g*1.22);c.g=mix(min(c.g,c.r*1.01),c.g,smoothstep(.0,.10,gn));c.b=min(c.b,dot(c.rg,vec2(.5))*.94);l=dot(c,vec3(.3,.59,.11));c=max(mix(vec3(l),c,1.7),vec3(0.));float l2=max(dot(c,vec3(.3,.59,.11)),.004),t=clamp(.055+pow(l,.72)*.62,.06,.46);c*=t/l2;float g=smoothstep(.14,.34,gn);c=mix(c,vec3(.27,.40,.105)*(t/.32),g*.55);c=mix(c,vec3(.245,.345,.10)*(.45+.55*t/.32),ne*(1.-g)*.8);}return c;}';
 const VITRE = `void vitre(vec2 f,float r,float shop,float far,out vec3 c,out vec3 li){float dg=f.y*.8+f.x*.55;float st=smoothstep(.0,.015,dg-.52-r*.3)*smoothstep(.0,.015,.72+r*.3-dg);c=mix(vec3(.030,.052,.078),vec3(.085,.135,.185),f.y);c+=vec3(.10,.125,.14)*st*(1.-far);
   float on=shop>.5?step(.12,fract(r*7.7)):step(fract(r*13.3),uLit*.8);vec3 warm=mix(vec3(1.,.60,.26),vec3(1.,.82,.55),fract(r*5.1));li=warm*on*uNight*(shop>.5?1.25:.75)*(.55+.45*(1.-f.y));
   if(shop>.5){float n=floor(3.+fract(r*3.3)*4.),x=f.x*n,h=.18+.34*h21(vec2(floor(x),r*91.));float it=step(f.y,h)*step(.16,fract(x))*step(fract(x),.84);vec3 g=.5+.5*cos(6.283*(h21(vec2(floor(x)+3.,r*57.))+vec3(0.,.33,.67)));c=mix(c+vec3(.05,.045,.035),mix(vec3(.45,.40,.33),g,.35)*.42,it);li=mix(li,li*(.4+g*.8),it);}}`;
@@ -92,12 +94,13 @@ export function makeMaterials(q) {
 
   // terrain : une couleur par triangle, relevée sur la photo aérienne puis remise dans des tons de dessin
   M.terrain = () => patch(new THREE.MeshStandardMaterial({ flatShading: true }), {
-    key: 'terrain', uniforms: { uCol: { value: null }, uWat: { value: null }, uCity: { value: 0 }, uOrtho: { value: 0 }, uLod: { value: 3.5 }, ...chunkU() },
-    vhead: `uniform sampler2D uCol;uniform float uOrtho,uLod;flat varying vec3 vT;varying vec2 vU;\n` + WP.vhead,
-    v: { begin_vertex: `vU=uv;{vec3 c=textureLod(uCol,uv,uLod).rgb;float l=dot(c,vec3(.3,.59,.11));if(uOrtho>.5){float gn=(c.g-max(c.r,c.b))/max(l,.01);c.g=mix(min(c.g,c.r*1.01),c.g,smoothstep(.0,.10,gn));c.b=min(c.b,dot(c.rg,vec2(.5))*.94);l=dot(c,vec3(.3,.59,.11));c=max(mix(vec3(l),c,1.7),vec3(0.));float l2=max(dot(c,vec3(.3,.59,.11)),.004),t=clamp(.055+pow(l,.72)*.62,.06,.46);c*=t/l2;float g=smoothstep(.14,.34,gn);c=mix(c,vec3(.27,.40,.105)*(t/.32),g*.55);}vT=c;}`, ...WP.v },
-    fhead: `flat varying vec3 vT;varying vec2 vU;varying vec3 vW;uniform sampler2D uWat,uMask;uniform vec4 uBox;uniform float uCity,uOrtho;float gR,gW;vec4 mk;${FACET}`,
+    key: 'terrain', uniforms: { uCol: { value: null }, uWat: { value: null }, uCity: { value: 0 }, uOrtho: { value: 0 }, uLod: { value: 3.5 }, uFin: { value: 0 }, uVert: { value: 0 }, ...chunkU() },
+    vhead: `uniform sampler2D uCol;uniform float uOrtho,uLod,uVert;flat varying vec3 vT;varying vec2 vU;${TEINTE}\n` + WP.vhead,
+    v: { begin_vertex: `vU=uv;vT=teinte(textureLod(uCol,uv,uLod).rgb,uOrtho,uVert);`, ...WP.v },
+    fhead: `flat varying vec3 vT;varying vec2 vU;varying vec3 vW;uniform sampler2D uWat,uMask,uCol;uniform vec4 uBox;uniform float uCity,uOrtho,uLod,uFin,uVert;float gR,gW;vec4 mk;${FACET}${TEINTE}
+      vec2 coeur(vec2 p,float s){p/=s;vec2 q=p+(p.x+p.y)*.366;q+=.22*sin(q.yx*1.7);vec2 i=floor(q),f=q-i;q=i+(f.x<f.y?vec2(.333,.667):vec2(.667,.333));q-=.22*sin(q.yx*1.7);return (q-(q.x+q.y)*.2113)*s;}`,
     f: {
-      map_fragment: `vec3 c=vT;gW=smoothstep(.35,.65,texture2D(uWat,vU).r);mk=vec4(0.);float cam=length(vViewPosition);if(uCity>.5){mk=texture2D(uMask,(vW.xz-uBox.xy)*uBox.z);if(mk.r>.5)discard;gW=0.;}
+      map_fragment: `vec3 c=vT;gW=smoothstep(.35,.65,texture2D(uWat,vU).r);mk=vec4(0.);float cam=length(vViewPosition);if(uCity>.5){mk=texture2D(uMask,(vW.xz-uBox.xy)*uBox.z);gW=0.;if(uFin>.5)c=teinte(textureLod(uCol,clamp((coeur(vW.xz,9.)-uBox.xy)*uBox.z,0.,1.),uLod).rgb,uOrtho,uVert);}
         float nr=1.-smoothstep(40.,260.,cam),gr=smoothstep(.0,.03,c.g-max(c.r,c.b)*.97);c*=1.+(facet(vW.xz,3.4)-.5)*.17*nr;if(uCity>.5)c=mix(c,vec3(.36,.325,.265)*(.94+.12*facet(vW.xz,4.)),clamp(mk.a*1.5-gr*.35,0.,1.)*.92);
         gR=1.;c*=1.-mk.b*.4;c=mix(c,vec3(.0203,.0762,.0976),gW);gR=mix(gR,.16,gW);c*=mix(1.,.72,uWet*(1.-gW));vec3 fn=normalize(cross(dFdx(vW),dFdy(vW)));float mac=texture2D(uNoise,vW.xz*.013).r,sl=max(uSnow,smoothstep(uSnowL-200.,uSnowL+200.,vW.y+mac*160.-80.)*mix(.3,1.,smoothstep(.55,.85,abs(fn.y)+.12)));c=mix(c,vec3(.80,.85,.91),step(.42,sl*.8+facet(vW.xz,4.6)*.25)*step(.05,sl)*(1.-gW));diffuseColor.rgb=c;`,
       roughnessmap_fragment: 'roughnessFactor=gR;', normal_fragment_maps: ONDE('gW'),
