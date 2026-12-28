@@ -87,19 +87,40 @@ const flagsOf = p => {
 // Une route coupée au bord de la tuile garde les positions (de 0 à 1) de la route entière : ponts, tunnels et niveaux tomberaient à côté.
 // Les carrefours connus des deux côtés donnent l'échelle ; le bout coupé est prolongé tout droit pour que les ponts à cheval aient une hauteur.
 const BOUT = 90;
-function recale(pts, cons, pos, bord) {
+const longs = pts => { const S = [0]; for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return S; };
+const surLigne = (q, pts, S, b = 2.5) => { let s = -1; for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], n = pts[i], dx = n[0] - p[0], dz = n[1] - p[1], l = Math.hypot(dx, dz) || 1e-6, t = clamp(((q[0] - p[0]) * dx + (q[1] - p[1]) * dz) / (l * l), 0, 1), d = Math.hypot(p[0] + dx * t - q[0], p[1] + dz * t - q[1]); if (d < b) { b = d; s = S[i - 1] + l * t; } } return s; };
+const hors = (src, z, x, y) => { const U = src.f.tileSize(z), [ox, oz] = src.f.tileOrigin(z, x, y), m = U / 64 - 1; return q => q[0] < ox - m || q[1] < oz - m || q[0] > ox + U + m || q[1] > oz + U + m; };
+// tuiles voisines à lire pour situer les ponts et tunnels dont on n'a qu'un bout, puis l'autre bout de ces routes
+function suites(src, roads, z, x, y) {
+  const U = src.f.tileSize(z), [ox, oz] = src.f.tileOrigin(z, x, y), T = new Map(), ids = new Set();
+  for (const r of roads) if (r.flou && (r.drive || r.rail) && r.nu.some(q => q[0] > ox + 5 && q[1] > oz + 5 && q[0] < ox + U - 5 && q[1] < oz + U - 5)) for (const q of [r.nu[0], r.nu[r.nu.length - 1]]) { const dx = q[0] < ox ? -1 : q[0] > ox + U ? 1 : 0, dy = q[1] < oz ? -1 : q[1] > oz + U ? 1 : 0; if (dx || dy) { T.set(dx + ',' + dy, [x + dx, y + dy]); ids.add(r.id); } }
+  return { tuiles: [...T.values()], ids };
+}
+function morceaux(src, layers, z, x, y, ids) {
+  const M = new Map(), L = layers.segment, C = layers.connector, bord = hors(src, z, x, y), veut = new Map(); if (!L) return M;
+  for (let i = 0; i < L.length; i++) { const f = L.feature(i), p = f.properties; if (!ids.has(p.id) || f.type !== 2) continue; const cons = J(p.connectors, []); for (const c of cons) veut.set(c.connector_id, null); for (const pts of src.geom(f, z, x, y)) if (pts.length > 1) { if (!M.has(p.id)) M.set(p.id, []); M.get(p.id).push({ pts, cons, S: longs(pts), c0: bord(pts[0]), c1: bord(pts[pts.length - 1]) }); } }
+  if (C) for (let i = 0; i < C.length; i++) { const f = C.feature(i), id = f.properties.id; if (veut.has(id)) veut.set(id, src.geom(f, z, x, y)[0][0]); }
+  for (const l of M.values()) for (const m of l) { m.R = []; if (!m.c0) m.R.push([0, 0]); if (!m.c1) m.R.push([1, m.S[m.S.length - 1]]); for (const c of m.cons) { const q = veut.get(c.connector_id), s = q ? surLigne(q, m.pts, m.S) : -1; if (s >= 0) m.R.push([c.at, s]); } }
+  return M;
+}
+function recale(pts, cons, pos, bord, voisins, id) {
   const c0 = bord(pts[0]), c1 = bord(pts[pts.length - 1]); if (!c0 && !c1) return { pts, f: v => v, sur: true };
-  const S = [0]; for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  const L = S[S.length - 1], R = []; if (!c0) R.push([0, 0]); if (!c1) R.push([1, L]);
-  for (const c of cons) { const q = pos.get(c.connector_id); if (!q) continue; let b = 2.5, s = -1; for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], n = pts[i], dx = n[0] - p[0], dz = n[1] - p[1], l = Math.hypot(dx, dz), t = clamp(((q[0] - p[0]) * dx + (q[1] - p[1]) * dz) / (l * l), 0, 1), d = Math.hypot(p[0] + dx * t - q[0], p[1] + dz * t - q[1]); if (d < b) { b = d; s = S[i - 1] + l * t; } } if (s >= 0) R.push([c.at, s]); }
+  const S = longs(pts), L = S[S.length - 1], R = []; if (!c0) R.push([0, 0]); if (!c1) R.push([1, L]);
+  for (const c of cons) { const q = pos.get(c.connector_id); if (!q) continue; const s = surLigne(q, pts, S); if (s >= 0) R.push([c.at, s]); }
+  for (const V of voisins || []) for (const m of V?.get(id) || []) for (const [coupe, q, s] of [[c0, pts[0], 0], [c1, pts[pts.length - 1], L]]) { const b = coupe ? surLigne(q, m.pts, m.S, 4) : -1; if (b >= 0) for (const [at, t] of m.R) if (s ? t > b : t < b) R.push([at, s + t - b]); }
   R.sort((a, b) => a[0] - b[0]); const a = R[0], z = R[R.length - 1], sur = R.length > 1 && z[1] - a[1] > 8 && z[0] > a[0], k = sur ? (z[1] - a[1]) / (z[0] - a[0]) : 0;
   const o = pts.slice(), loin = (e, d) => { const p = d ? o[o.length - 1] : o[0], q = d ? o[o.length - 2] : o[1], l = Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + (p[0] - q[0]) / l * e, p[1] + (p[1] - q[1]) / l * e]; }, u = c0 ? loin(BOUT, 0) : null, v = c1 ? loin(BOUT, 1) : null; if (u) o.unshift(u); if (v) o.push(v);
   const d0 = u ? BOUT : 0, T = L + d0 + (v ? BOUT : 0); return { pts: o, nu: pts, sur, f: t => (a[1] + (t - a[0]) * k + d0) / T };
 }
-export function parseRoads(src, layers, z, x, y) {
+// routes d'une tuile ; un pont à cheval sur le bord se situe grâce à la tuile voisine
+export async function lireRoutes(src, tt, z, x, y) {
+  const R = parseRoads(src, tt, z, x, y), { tuiles, ids } = suites(src, R, z, x, y); if (!tuiles.length) return R;
+  const V = await Promise.all(tuiles.map(([a, b]) => src.raw('transportation', z, a, b).then(l => morceaux(src, l, z, a, b, ids), () => null))); return parseRoads(src, tt, z, x, y, V);
+}
+export function parseRoads(src, layers, z, x, y, voisins) {
   const L = layers.segment, out = []; if (!L) return out;
   const pos = new Map(), C = layers.connector; if (C) for (let i = 0; i < C.length; i++) { const f = C.feature(i); pos.set(f.properties.id, src.geom(f, z, x, y)[0][0]); }
-  const U = src.f.tileSize(z), [ox, oz] = src.f.tileOrigin(z, x, y), m = U / 64 - 1, bord = q => q[0] < ox - m || q[1] < oz - m || q[0] > ox + U + m || q[1] > oz + U + m;
+  const bord = hors(src, z, x, y);
   for (let i = 0; i < L.length; i++) {
     const f = L.feature(i), p = f.properties; if (f.type !== 2) continue;
     const rail = p.subtype === 'rail'; if (!rail && p.subtype !== 'road') continue;
@@ -119,9 +140,9 @@ export function parseRoads(src, layers, z, x, y) {
     for (const line of src.geom(f, z, x, y)) {
       const pts = [line[0]]; for (let k = 1; k < line.length; k++) { const q = pts[pts.length - 1]; if (Math.hypot(line[k][0] - q[0], line[k][1] - q[1]) > 0.3) pts.push(line[k]); }
       if (pts.length < 2) continue;
-      const con = J(p.connectors, []), k = recale(pts, con, pos, bord), iv = l => l.map(v => [clamp(k.f(v[0]), 0, 1), clamp(k.f(v[1]), 0, 1), v[2]]).filter(v => v[1] > v[0]);
-      const ici = { bridge: k.sur ? iv(fl.bridge) : [], tunnel: k.sur ? iv(fl.tunnel) : fl.tunnel.some(v => v[0] <= 0 && v[1] >= 1) ? [[0, 1]] : [], covered: fl.covered };
-      out.push({ pts: k.pts, nu: k.nu || k.pts, coupe: !!k.nu, doute: !k.sur && fl.bridge.length > 0, cls, rail, drive, walk, sub: p.subclass || '', w, w0: w, wr: wr > 1 && wr < 40, oneway, fl: ici, name: names, surf, rank: drive ? ROAD[cls][2] : 0, level: Math.max(0, ...lv.map(l => l.value)), niv: k.sur ? iv(lv.map(l => [...(l.between || [0, 1]), l.value])) : [],
+      const con = J(p.connectors, []), k = recale(pts, con, pos, bord, voisins, p.id), iv = l => l.map(v => [clamp(k.f(v[0]), 0, 1), clamp(k.f(v[1]), 0, 1), v[2]]).filter(v => v[1] > v[0]);
+      const ici = { bridge: k.sur ? iv(fl.bridge) : [], tunnel: k.sur ? iv(fl.tunnel) : rail && fl.tunnel.length || fl.tunnel.some(v => v[0] <= 0 && v[1] >= 1) ? [[0, 1]] : [], covered: fl.covered };
+      out.push({ pts: k.pts, nu: k.nu || k.pts, coupe: !!k.nu, doute: !k.sur && fl.bridge.length > 0, flou: !k.sur && fl.bridge.length + fl.tunnel.length > 0, id: p.id, cls, rail, drive, walk, sub: p.subclass || '', w, w0: w, wr: wr > 1 && wr < 40, oneway, fl: ici, name: names, surf, rank: drive ? ROAD[cls][2] : 0, level: Math.max(0, ...lv.map(l => l.value)), niv: k.sur ? iv(lv.map(l => [...(l.between || [0, 1]), l.value])) : [],
         limit: sp ? (sp.unit === 'mph' ? sp.value * 1.609 : sp.value) : 0, con: con.map(c => c.connector_id), cp: con.map(c => pos.get(c.connector_id)), seed: hash(pts[0][0] * 10, pts[0][1] * 10) });
     }
   }

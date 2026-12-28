@@ -8,6 +8,7 @@ export const MAT = { WALL: 0, GLASS: 1, SHOP: 2, METAL: 3, CLOTH: 4, CREPI: 5, T
 const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)], hexs = s => s.split(' ').map(c => hex('#' + c));
 const lum = c => c[0] * .3 + c[1] * .59 + c[2] * .11, mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), sat = (c, k) => { const l = lum(c); return c.map(v => clamp(l + (v - l) * k, 0, 255)); }, setL = (c, L) => { const l = lum(c); return c.map(v => clamp(v + L - l, 0, 255)); };
 const WHITE = hex('#f6f1e6'), DARK = hex('#2f3337'), IRON = hex('#23262a'), GLASS = hex('#3d5468'), WOOD = hex('#7a4c30'), BEAM = hex('#5a3a28'), GREY = hex('#9aa0a2');
+const BOIS = ['#5a3a28', '#5a3a28', '#6b4a33', '#7a3328', '#5d5f63', '#4c6157', '#8a7a68'].map(hex); // pans de bois : brun, sang-de-bœuf, gris, vert, bois clair
 // couleurs franches des devantures, stores, portes et volets quand rien n'est mesuré
 const SHOPC = hexs('1f4a3c 27303f 8c2329 234f86 e0d5bc 9a6230 1c6b70 c8502f efe8d8 5a3355 47794c d8992f 2a6f97 b33a4a'), CLOTH = hexs('c8402f 2f7d5c 2a62a0 e2a93a 8c2f45 f0e6d0 d9733a 3f8f95'), PORTE = hexs('7a4c30 23604f 27507f 8a2f2c 47585c c08a2c 2f6f6d 5b3a5a');
 const SHUT = { FR: hexs('e6e0d0 8fb0b8 c3cfc6 6f9478 9fb9cc 7fa3a0 b86f52 5f7f9c'), IT: hexs('3f7a50 5b8a56 7a5238 3f6f66'), ES: hexs('3f7a50 7a5238 2a5c86'), PT: hexs('2f7a5c 8a322d 2a5c86'), GR: hexs('2f74b3 3f8fc4'), US: hexs('2b3f56 2f4238 5a2b2b'), '': hexs('6f9478 7a5238 8fb0b8 3f6f66 b0533a') };
@@ -154,7 +155,7 @@ export function dress(g, W, D, shops, cc) {
     const sd = W.seed + (D.length > 1 ? Math.round(d.a * 7) : 0), rn = k => hash(sd, k, 23), wl = d.wall, Lw = lum(wl), L = d.b - d.a, a0 = d.a, b0 = d.b, rue = W.rue !== 0, lite = W.lite;
     if (W.st === 5) return rideau(d, rn); if (W.st === 23) return nef(d, rn);
     const T = d.T || WIN[W.st] || WIN[1]; let k = T.m; if (W.st === 18 && wl[0] > wl[1] * 1.28) k = MAT.BRIQUE; else if (k === MAT.CREPI && W.st === 1 && rn(31) < .22 && Lw > 150) k = MAT.TAILLE;
-    const trim = T.blanc ? WHITE : k === MAT.BRIQUE || k === MAT.BANDES ? hex('#efe5d2') : k === MAT.MOELLON ? mixc(wl, hex('#d9cfbd'), .7) : T.pans ? BEAM : k === MAT.BOIS || k === MAT.FAIENCE ? WHITE : k === MAT.TAILLE ? mixc(wl, WHITE, .38) : Lw > 178 && rn(6) < .6 ? mixc(wl, hex('#b39c7e'), .42) : mixc(wl, WHITE, .72);
+    const trim = T.blanc ? WHITE : k === MAT.BRIQUE || k === MAT.BANDES ? hex('#efe5d2') : k === MAT.MOELLON ? mixc(wl, hex('#d9cfbd'), .7) : T.pans ? BOIS[Math.floor(hash(sd, 77) * BOIS.length)] : k === MAT.BOIS || k === MAT.FAIENCE ? WHITE : k === MAT.TAILLE ? mixc(wl, WHITE, .38) : Lw > 178 && rn(6) < .6 ? mixc(wl, hex('#b39c7e'), .42) : mixc(wl, WHITE, .72);
     const pal = SHUT[cc] || SHUT[''], shutc = d.shc || pal[Math.floor(rn(5) * .999 * pal.length)], fr0 = rn(7), frame = T.frame === 'd' ? (fr0 < .6 ? DARK : WHITE) : T.frame === 'm' ? hex('#b9c0c2') : fr0 < .16 ? mixc(shutc, [30, 30, 30], .35) : WHITE, porteC = PORTE[Math.floor(rn(10) * .999 * PORTE.length)], pierre = k === MAT.TAILLE ? mixc(wl, [140, 126, 108], .18) : hex('#b9ab94').map((v, i) => v * .6 + wl[i] * .4);
     // étages
     const nf = Math.max(1, d.nf || W.F), mine = shops.filter(s => s.s >= a0 && s.s < b0), top = mine.length ? Math.max(...mine.map(s => s.y + s.h / 2 + .2)) : 0, seul = nf < 2 || H < 4.6, fh = H / nf; let gh = seul ? H : clamp(fh * (T.refend || T.base ? 1.2 : 1.04), 2.6, 4.7); if (top + .3 > gh && H - top > 2.2) gh = top + .3;
@@ -212,7 +213,7 @@ export function dress(g, W, D, shops, cc) {
       else if (T.cor === 6) g.box(a0, b0, ho - .16, ho + .03, 0, .09, mixc(wl, rn(33) < .5 ? DARK : WHITE, .7), 'ftb');
     }
     function pans() { // pans de bois
-      const o = .05, B = BEAM, v = (x, y0, y1, w = .15) => g.box(x - w / 2, x + w / 2, y0, y1, 0, o, B, lite ? 'f' : 'flr'), hz = (y, h = .2) => g.box(a0, b0, y, y + h, 0, o + .03, B, 'ftb'); hz(gh + .05, .24); band.slice(1).forEach(y => hz(y - .1)); hz(H - .3);
+      const o = .05, B = BOIS[Math.floor(hash(sd, 77) * BOIS.length)], v = (x, y0, y1, w = .15) => g.box(x - w / 2, x + w / 2, y0, y1, 0, o, B, lite ? 'f' : 'flr'), hz = (y, h = .2) => g.box(a0, b0, y, y + h, 0, o + .03, B, 'ftb'); hz(gh + .05, .24); band.slice(1).forEach(y => hz(y - .1)); hz(H - .3);
       const Y = [...band, H - .2]; for (let j = 0; j < up; j++) { v(a0 + .1, Y[j], Y[j + 1]); v(b0 - .1, Y[j], Y[j + 1]); for (let i = 0; i < n; i++) { const c = cols[i], l = i ? (cols[i - 1].c + c.c) / 2 : 0, q = c.w / 2 + .2; v(c.c - q, Y[j], Y[j + 1]); v(c.c + q, Y[j], Y[j + 1]); if (l) { v(l, Y[j], Y[j + 1]); const s0 = cols[i - 1].c + cols[i - 1].w / 2 + .28, s1 = c.c - q - .08; if (s1 - s0 > .7 && hash(sd, i, j) < .75) for (const [p, r] of hash(sd, i, j + 40) < .4 ? [[s0, s1], [s1, s0]] : [[p0(i, j) ? s0 : s1, p0(i, j) ? s1 : s0]]) { const w = .1, y0 = Y[j] + .2, y1 = Y[j + 1] - .15, A = [[p + w, y0, o], [p - w, y0, o], [r - w, y1, o], [r + w, y1, o]]; g.q4(A, [W.nx, 0, W.nz], B); } } } }
       function p0(i, j) { return hash(sd, i, j + 60) < .5; }
     }
