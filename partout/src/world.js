@@ -94,8 +94,9 @@ export class World {
       const cg = new EdgeGrid(16); for (let i = 0; i < d.edges.length; i += 4) cg.add(d.edges[i], d.edges[i + 1], d.edges[i + 2], d.edges[i + 3], 0);
       for (let i = 0; i < d.trees.length; i += 7) if (d.trees[i + 4] % 4 < 3) { const x = d.trees[i], z = d.trees[i + 2], r = .22; cg.add(x - r, z - r, x + r, z - r, 1); cg.add(x + r, z - r, x + r, z + r, 1); cg.add(x + r, z + r, x - r, z + r, 1); cg.add(x - r, z + r, x - r, z - r, 1); }
       for (let i = 0; i < d.cars.length; i += 5) { const x = d.cars[i], z = d.cars[i + 2], a = d.cars[i + 3], cx = Math.cos(a), cz = -Math.sin(a), P = [[-2.1, -.85], [2.1, -.85], [2.1, .85], [-2.1, .85]].map(([u, v]) => [x + cx * u - cz * v, z + cz * u + cx * v]); for (let k = 0; k < 4; k++) cg.add(P[k][0], P[k][1], P[(k + 1) % 4][0], P[(k + 1) % 4][1], 2); }
-      c.next = { col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, walks: d.walks, sits: d.sits, wk: null, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
-    } else c.next = { col: null, surf: null, decks: null, fac: null, walks: null, sits: null, wk: null };
+      const pg = d.para?.length ? new EdgeGrid(16) : null; if (pg) for (let i = 0; i < d.para.length; i += 5) pg.add(d.para[i], d.para[i + 1], d.para[i + 2], d.para[i + 3], d.para[i + 4]);
+      c.next = { par: pg, col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, walks: d.walks, sits: d.sits, wk: null, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
+    } else c.next = { par: null, col: null, surf: null, decks: null, fac: null, walks: null, sits: null, wk: null };
     this.plant(G, d, lod);
     if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; const vieux = c.land; c.land = c.nextLand || null; c.nextLand = null; Object.assign(c, c.next); if (lod) c.lamps = null;
     G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); G.updateMatrixWorld(true); this.root.add(G); this.link(); vieux?.dispose();
@@ -145,5 +146,6 @@ export class World {
     const D = c?.decks; if (D) for (const d of D) { const P = d.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (Math.abs(x - a[0]) > 20 || Math.abs(z - a[1]) > 20) continue; const t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2; if (t < -.05 || t > 1.05) continue; const o = Math.abs((x - a[0]) * dz - (z - a[1]) * dx) / Math.sqrt(l2); if (o > d.hw) continue; const g = a[2] + (b[2] - a[2]) * clamp(t, 0, 1) + .02; if (g < y + 1.2 && (g > h || k === 4)) { h = g; k = 3; } } }
     return [h, k];
   }
-  collide(x, z, r, fn) { this.monu?.near(x, z, r, fn); const s = new Set(); for (const i of [0, -90, 90]) for (const j of [0, -90, 90]) { const c = this.cellAt(x + i, z + j); /* un bâtiment à cheval est rangé dans une seule case */ if (c?.col && !s.has(c)) { s.add(c); c.col.near(x, z, r, fn); } } }
+  // y donné (la voiture) : sur un tablier, on ignore ce qui est dessous et on bute contre les garde-corps à sa hauteur
+  collide(x, z, r, fn, y) { const haut = y !== undefined && y - this.dem.h(x, z) > 2.6; this.monu?.near(x, z, r, fn); const s = new Set(); for (const i of [0, -90, 90]) for (const j of [0, -90, 90]) { const c = this.cellAt(x + i, z + j); /* un bâtiment à cheval est rangé dans une seule case */ if (c?.col && !s.has(c)) { s.add(c); if (!haut) c.col.near(x, z, r, fn); if (y !== undefined) c.par?.near(x, z, r, e => { if (Math.abs(e[4] - y) < 2.2) fn(e); }); } } }
 }

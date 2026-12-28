@@ -206,23 +206,24 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
   const loose = s => LOOSE.test(s.r.surf) || s.r.cls === 'track' && !/paved|asphalt/.test(s.r.surf), pav = s => PAVED.test(s.r.surf);
   const lots = base.parking.filter(p => hitBox(p.ring, 0, B, 4)).map(p => ({ p, c: [toC(p.ring), ...p.holes.map(toC)] }));
   // chaussée
-  let asph = union([...buffer(dr.filter(s => !loose(s) && !pav(s))), ...lots.flatMap(l => l.c)]); asph = off(off(asph, 2.6), -2.6);
-  let pave = buffer(dr.filter(pav)); if (pave.length) pave = diff(off(off(union(pave), 2), -2), asph);
-  let dirt = buffer(dr.filter(loose)); if (dirt.length) dirt = diff(union(dirt), [...asph, ...pave]);
+  const large = [toC([[B[0] - 8, B[1] - 8], [B[2] + 8, B[1] - 8], [B[2] + 8, B[3] + 8], [B[0] - 8, B[3] + 8]])], ici = p => p.length ? inter(p, large) : p; // tout est d'abord réduit au morceau : les longues routes coûtaient cher
+  let asph = ici([...buffer(dr.filter(s => !loose(s) && !pav(s))), ...lots.flatMap(l => l.c)]); asph = off(off(asph, 2.6), -2.6);
+  let pave = buffer(dr.filter(pav)); if (pave.length) pave = diff(off(off(ici(pave), 2), -2), asph);
+  let dirt = buffer(dr.filter(loose)); if (dirt.length) dirt = diff(ici(dirt), [...asph, ...pave]);
   const hard = union([...asph, ...pave]);
   // trottoirs : jusqu'aux façades quand la rue est étroite
   let side = buffer(dr.filter(s => s.r.sl).map(s => ({ pts: s.pts, w: s.w + Math.min(s.r.sl, s.r.sr) * 2 })));
   for (const s of dr) if (s.r.sl && Math.abs(s.r.sl - s.r.sr) > 0.7) { const d = (s.r.sl - s.r.sr) / 2, P = s.pts, o = P.map((p, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] + (b[1] - a[1]) / l * d, p[1] - (b[0] - a[0]) / l * d]; }); side.push(...buffer([{ pts: o, w: s.w + s.r.sl + s.r.sr }])); }
-  const water = base.water.filter(w => hitBox(w.poly[0], 0, B, 2)).flatMap(w => w.poly.map(toC));
-  side = side.length ? diff(diff(off(off(union(side), 2), -2), [...hard, ...dirt]), water) : [];
+  const water = base.water.filter(w => hitBox(w.poly[0], 0, B, 2)).flatMap(w => ici(w.poly.map(toC)));
+  side = side.length ? diff(off(off(ici(side), 2), -2), [...hard, ...dirt, ...water]) : [];
   // places et rues piétonnes
   const ped = [...buffer(segs.filter(s => s.r.cls === 'pedestrian').map(s => ({ pts: s.pts, w: Math.max(s.w, 6) }))), ...base.areas.filter(a => a.k === 1 && (a.c === 'pedestrian' || a.c === 'plaza') && hitBox(a.poly[0], 0, B, 2)).flatMap(a => a.poly.map(toC))];
-  const plaza = ped.length ? diff(diff(union(ped), [...hard, ...dirt]), [...side, ...water]) : [];
+  const plaza = ped.length ? diff(ici(ped), [...hard, ...dirt, ...side, ...water]) : [];
   const near = s => s.r.sub === 'sidewalk' || s.r.sub === 'crosswalk';
-  let way = buffer(segs.filter(s => s.r.walk && s.r.cls !== 'pedestrian' && s.r.cls !== 'steps' && !near(s))); way = way.length ? diff(diff(union(way), [...hard, ...dirt]), [...side, ...plaza, ...water]) : [];
+  let way = buffer(segs.filter(s => s.r.walk && s.r.cls !== 'pedestrian' && s.r.cls !== 'steps' && !near(s))); way = way.length ? diff(ici(way), [...hard, ...dirt, ...side, ...plaza, ...water]) : [];
   const GR = /^(grass|garden|park|flowerbed|village_green|recreation_ground|cemetery|golf_course|meadow|dog_park|playground|pitch|grave_yard|forest|wood|scrub|heath|shrubbery)$/;
   let green = base.areas.filter(a => a.k > 0 && GR.test(a.c) && hitBox(a.poly[0], 0, B, 2)).flatMap(a => a.poly.map(toC));
-  green = green.length ? diff(diff(union(green), [...hard, ...dirt]), [...side, ...plaza, ...way, ...water]) : [];
+  green = green.length ? diff(ici(green), [...hard, ...dirt, ...side, ...plaza, ...way, ...water]) : [];
   const lay = (p, dy, k, e) => { if (p.length) for (const poly of polysOf(bool(CL.ClipType.ctIntersection, p, box))) drape(G, poly, dem, dy, k, e); };
   lay(off(asph, .14), 0, K.ASPHALT); lay(off(pave, .12), .005, K.COBBLE); lay(dirt, 0.01, K.GRAVEL); lay(side, 0.13, K.SIDEWALK); lay(off(plaza, .12), 0.03, K.PAVER); lay(off(way, .1), 0.02, K.ASPHALT2); lay(green, 0.05, K.GRASS);
   // bordures : liseré granit + face verticale
@@ -247,7 +248,7 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
       const S = resample([a0, b0], 13), n = [(b0[1] - a0[1]) / L0, 0, -(b0[0] - a0[0]) / L0]; for (let q = 1; q < S.length; q++) { const a = S[q - 1], b = S[q], ya = dem.h(a[0], a[1]) + .13, yb = dem.h(b[0], b[1]) + .13; G.quad(G.vert(a[0], ya, a[1], n, K.KERB), G.vert(b[0], yb, b[1], n, K.KERB), G.vert(b[0], yb - .35, b[1], n, K.KERB), G.vert(a[0], ya - .35, a[1], n, K.KERB)); } } } }
   // le reste du sol, cousu aux routes : même relief au même endroit, et il se glisse un peu sous elles
   const land = new Ground(); land.nu = true;
-  { const pris = union([...off(union([...hard, ...dirt, ...side, ...plaza, ...way]), -.5), ...(green.length ? off(green, -1.5) : []), ...water]), carre = (a, b, c, d) => [toC([[a, b], [c, b], [c, d], [a, d]])];
+  { const pris = [...off(union([...hard, ...dirt, ...side, ...plaza, ...way]), -.5), ...(green.length ? off(green, -1.5) : []), ...water], carre = (a, b, c, d) => [toC([[a, b], [c, b], [c, d], [a, d]])];
     const coupe = (P, a, b, c, d, n) => { if (!P.length) return; if (!n) { for (const poly of polysOf(bool(CL.ClipType.ctUnion, P))) drape(land, poly, dem, -.05, 0, 13); return; } if (n % 2) { const m = (a + c) / 2; coupe(inter(P, carre(a, b, m, d)), a, b, m, d, n - 1); coupe(inter(P, carre(m, b, c, d)), m, b, c, d, n - 1); } else { const m = (b + d) / 2; coupe(inter(P, carre(a, b, c, m)), a, b, c, m, n - 1); coupe(inter(P, carre(a, m, c, d)), a, m, c, d, n - 1); } };
     coupe(diff(box, pris), B[0], B[1], B[2], B[3], 6);
     const mouille = (x, z) => base.water.some(({ poly: p }) => inside(p[0], x, z) && !p.slice(1).some(h => inside(h, x, z)));
@@ -306,28 +307,31 @@ export function buildGround(net, base, dem, B, cc, junction, bList) {
     walk(resample(s.pts, 5), 4, (x, z, tx, tz) => { if (inB(x, z)) for (const e of [-0.72, 0.72]) { const X = x - tz * e, Z = z + tx * e, hs = tram ? 0.016 : 0.18; const nx = -tz * .045, nz = tx * .045, V = (l, w, h) => { const a = X + tx * l + nx * w, b = Z + tz * l + nz * w; return G.vert(a, dem.h(a, b) + h, b, [0, 1, 0], K.STEEL); }; G.quad(V(-2, -1, hs), V(-2, 1, hs), V(2, 1, hs), V(2, -1, hs)); if (!tram) { G.quad(V(-2, 1, hs), V(-2, 1, 0), V(2, 1, 0), V(2, 1, hs)); G.quad(V(-2, -1, 0), V(-2, -1, hs), V(2, -1, hs), V(2, -1, 0)); } } });
   }
   // ponts
-  const decks = [];
+  const decks = [], para = [];
   // deux tabliers côte à côte (voies séparées, trottoir, piste cyclable) : pas de muret entre eux
   const voisin = (b, p, q, n, sg, hw) => { const x = (p[0] + q[0]) / 2 + n[0] * sg * (hw + .9), z = (p[1] + q[1]) / 2 + n[1] * sg * (hw + .9), y = (p[2] + q[2]) / 2; for (const o of net.bridges) { if (o === b) continue; const P = o.prof, W = o.w / 2 + 1.4; for (let i = 1; i < P.length; i++) { const u = P[i - 1], v = P[i]; if (Math.min(u[0], v[0]) - x > W || x - Math.max(u[0], v[0]) > W || Math.min(u[1], v[1]) - z > W || z - Math.max(u[1], v[1]) > W) continue; const [d, t] = segDist(x, z, u[0], u[1], v[0], v[1]); if (d < W && Math.abs(u[2] + (v[2] - u[2]) * t - y) < 1.6) return true; } } return false; };
   for (const b of net.bridges) {
     if (!hitBox(b.pts, b.w, B, 4)) continue; const P = b.prof, r = b.r, walkway = r.drive && r.rank < 9 && r.cls !== 'track', hw = b.w / 2 + (walkway ? 1.6 : r.drive ? 0.8 : 0.3), N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; return [-(c[1] - a[1]) / l, (c[0] - a[0]) / l]; });
     decks.push({ p: P.map(p => [p[0], p[1], p[2]]), hw });
-    const U = [0, 1, 0], top = r.drive ? K.ASPHALT : r.rail ? K.GRAVEL : K.CONCRETE;
+    const dalle = walkway && r.rank < 8 ? K.SIDEWALK : K.CONCRETE, files = Math.max(1, Math.round(b.w / 3.4)), U = [0, 1, 0], top = r.drive ? K.ASPHALT : r.rail ? K.GRAVEL : K.CONCRETE;
     for (let i = 0; i + 1 < P.length; i++) {
       const a = P[i], c = P[i + 1]; if (!inB((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)) continue; const na = N[i], nc = N[i + 1];
       const V = (e, o, dy, n, k) => { const p = e ? c : a, m = e ? nc : na; return G.vert(p[0] + m[0] * o, p[2] + dy, p[1] + m[1] * o, n, k); };
       const flat = (o0, o1, dy, k) => G.quad(V(0, o0, dy, U, k), V(0, o1, dy, U, k), V(1, o1, dy, U, k), V(1, o0, dy, U, k));
       const wall = (o, y0, y1, sg, k) => { const n = [na[0] * sg, 0, na[1] * sg]; sg > 0 ? G.quad(V(0, o, y1, n, k), V(0, o, y0, n, k), V(1, o, y0, n, k), V(1, o, y1, n, k)) : G.quad(V(0, o, y0, n, k), V(0, o, y1, n, k), V(1, o, y1, n, k), V(1, o, y0, n, k)); };
       flat(-b.w / 2, b.w / 2, 0.02, top);
-      for (const sg of [-1, 1]) { const o0 = sg * b.w / 2, o1 = sg * hw; if (voisin(b, a, c, na, sg, hw)) { flat(Math.min(o0, o1 + sg * 1.3), Math.max(o0, o1 + sg * 1.3), r.drive && walkway ? 0.17 : 0.03, walkway ? K.SIDEWALK : K.CONCRETE); if (walkway) wall(o0, 0, 0.17, -sg, K.KERB); continue; } flat(Math.min(o0, o1), Math.max(o0, o1), 0.17, walkway ? K.SIDEWALK : K.CONCRETE); wall(o0, 0, 0.17, -sg, K.KERB); const ht = r.rank >= 8 || !r.drive ? .34 : .95; wall(o1, -1.1, ht, sg, K.CONCRETE); wall(o1 - sg * 0.18, 0.17, ht, -sg, K.CONCRETE); flat(Math.min(o1, o1 - sg * .18), Math.max(o1, o1 - sg * .18), ht, K.CONCRETE);
+      for (const sg of [-1, 1]) { const o0 = sg * b.w / 2, o1 = sg * hw; if (voisin(b, a, c, na, sg, hw)) { flat(Math.min(o0, o1 + sg * 1.3), Math.max(o0, o1 + sg * 1.3), r.drive && walkway ? 0.17 : 0.03, dalle); if (walkway) wall(o0, 0, 0.17, -sg, K.KERB); continue; } flat(Math.min(o0, o1), Math.max(o0, o1), 0.17, dalle); wall(o0, 0, 0.17, -sg, K.KERB); const ht = r.rank >= 8 || !r.drive ? .34 : .95; if (r.drive) { const o = o1 - sg * .18; para.push(a[0] + na[0] * o, a[1] + na[1] * o, c[0] + nc[0] * o, c[1] + nc[1] * o, (a[2] + c[2]) / 2); } wall(o1, -1.1, ht, sg, K.CONCRETE); wall(o1 - sg * 0.18, 0.17, ht, -sg, K.CONCRETE); flat(Math.min(o1, o1 - sg * .18), Math.max(o1, o1 - sg * .18), ht, K.CONCRETE);
         if (ht < .5) { const o = o1 - sg * .09; for (const y of [.58, .94]) { wall(o, y, y + .1, sg, K.STEEL); wall(o, y, y + .1, -sg, K.STEEL); } for (const t of [0, .333, .667]) { const x = a[0] + (c[0] - a[0]) * t, z = a[1] + (c[1] - a[1]) * t, y = a[2] + (c[2] - a[2]) * t, m = [na[0] * (1 - t) + nc[0] * t, na[1] * (1 - t) + nc[1] * t], X = x + m[0] * o, Z = z + m[1] * o, w = .05; for (const g of [1, -1]) { const u = m[1] * w * g, v = -m[0] * w * g, N0 = [m[0] * g, 0, m[1] * g]; G.quad(G.vert(X - u, y + .3, Z - v, N0, K.STEEL), G.vert(X + u, y + .3, Z + v, N0, K.STEEL), G.vert(X + u, y + 1.02, Z + v, N0, K.STEEL), G.vert(X - u, y + 1.02, Z - v, N0, K.STEEL)); } } } }
       const dn = [0, -1, 0]; G.quad(V(0, hw, -1.1, dn, K.CONCRETE), V(0, -hw, -1.1, dn, K.CONCRETE), V(1, -hw, -1.1, dn, K.CONCRETE), V(1, hw, -1.1, dn, K.CONCRETE));
       const g = dem.h(a[0], a[1]); const pas = a[2] - g > 25 ? 40 : a[2] - g > 12 ? 12 : a[2] - g > 8 ? 5 : 2; if (i && i % pas === 0 && a[2] - g > 3) for (const o of b.w > 9 ? [-hw * .55, hw * .55] : [0]) { // piles
         const px = a[0] + na[0] * o, pz = a[1] + na[1] * o, R = pas === 2 ? .5 : .8; if (g > -5 && autre(px, pz, null, -1)) continue; for (let k = 0; k < 8; k++) { const t0 = k / 8 * 6.2832, t1 = (k + 1) / 8 * 6.2832, n = [Math.cos((t0 + t1) / 2), 0, Math.sin((t0 + t1) / 2)], vx = (t, y) => G.vert(px + Math.cos(t) * R, y, pz + Math.sin(t) * R, n, K.CONCRETE); G.quad(vx(t1, g - 4), vx(t0, g - 4), vx(t0, a[2] - 1), vx(t1, a[2] - 1)); }
       }
-      if (r.drive && b.w > 5.4 && !r.oneway && i % 1 === 0) { const y = 0.035, w2 = 0.07, k = yel, mv = (t, o) => { const q = [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t]; return M.vert(q[0] + na[0] * o, q[2] + y, q[1] + na[1] * o, U, k); }; M.quad(mv(0, -w2), mv(0, w2), mv(.5, w2), mv(.5, -w2)); }
+      if (r.drive && b.w > 5.4) { // marquage du tablier : axe, files, rives
+        const y = .035, trait = (o, t1, k) => { const mv = (t, d) => M.vert(a[0] + (c[0] - a[0]) * t + na[0] * (o + d), a[2] + (c[2] - a[2]) * t + y, a[1] + (c[1] - a[1]) * t + na[1] * (o + d), U, k); M.quad(mv(0, -.07), mv(0, .07), mv(t1, .07), mv(t1, -.07)); };
+        if (!r.oneway) trait(0, .5, yel); if (r.rank >= 5) { for (let q = 1; q < files; q++) if (r.oneway || q !== files / 2) trait(-b.w / 2 + q * b.w / files, .5, K.PAINT); for (const e of [-1, 1]) trait(e * (b.w / 2 - .3), 1, K.PAINT); }
+      }
     }
   }
-  return { G, M, wat, land, glis, decks, nearest, blocked, asph, side, hard, green, ped: [...plaza, ...way], water, lots, dr, segs, inB, walk };
+  return { G, M, wat, land, glis, para, decks, nearest, blocked, asph, side, hard, green, ped: [...plaza, ...way], water, lots, dr, segs, inB, walk };
 }
 export { union, inter, diff, fromC, toC, polysOf, off };

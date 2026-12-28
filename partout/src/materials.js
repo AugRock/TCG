@@ -96,11 +96,11 @@ export function makeMaterials(q) {
   M.terrain = () => patch(new THREE.MeshStandardMaterial({ flatShading: true }), {
     key: 'terrain', uniforms: { uCol: { value: null }, uWat: { value: null }, uCity: { value: 0 }, uOrtho: { value: 0 }, uLod: { value: 3.5 }, uFin: { value: 0 }, uVert: { value: 0 }, ...chunkU() },
     vhead: `uniform sampler2D uCol;uniform float uOrtho,uLod,uVert;flat varying vec3 vT;varying vec2 vU;${TEINTE}\n` + WP.vhead,
-    v: { begin_vertex: `vU=uv;vT=teinte(textureLod(uCol,uv,uLod).rgb,uOrtho,uVert);`, ...WP.v },
+    v: { begin_vertex: `vU=uv;vT=teinte(textureLod(uCol,uv,uLod).rgb,uOrtho,uVert*(1.-smoothstep(1300.,1900.,(modelMatrix*vec4(position,1.)).y)));`, ...WP.v },
     fhead: `flat varying vec3 vT;varying vec2 vU;varying vec3 vW;uniform sampler2D uWat,uMask,uCol;uniform vec4 uBox;uniform float uCity,uOrtho,uLod,uFin,uVert;float gR,gW;vec4 mk;${FACET}${TEINTE}
       vec2 coeur(vec2 p,float s){p/=s;vec2 q=p+(p.x+p.y)*.366;q+=.22*sin(q.yx*1.7);vec2 i=floor(q),f=q-i;q=i+(f.x<f.y?vec2(.333,.667):vec2(.667,.333));q-=.22*sin(q.yx*1.7);return (q-(q.x+q.y)*.2113)*s;}`,
     f: {
-      map_fragment: `vec3 c=vT;gW=smoothstep(.35,.65,texture2D(uWat,vU).r);mk=vec4(0.);float cam=length(vViewPosition);if(uCity>.5){mk=texture2D(uMask,(vW.xz-uBox.xy)*uBox.z);gW=0.;if(uFin>.5)c=teinte(textureLod(uCol,clamp((coeur(vW.xz,9.)-uBox.xy)*uBox.z,0.,1.),uLod).rgb,uOrtho,uVert);}
+      map_fragment: `vec3 c=vT;gW=smoothstep(.35,.65,texture2D(uWat,vU).r);mk=vec4(0.);float cam=length(vViewPosition);if(uCity>.5){mk=texture2D(uMask,(vW.xz-uBox.xy)*uBox.z);gW=0.;if(uFin>.5)c=teinte(textureLod(uCol,clamp((coeur(vW.xz,9.)-uBox.xy)*uBox.z,0.,1.),uLod).rgb,uOrtho,uVert*(1.-smoothstep(1300.,1900.,vW.y)));}
         float nr=1.-smoothstep(40.,260.,cam),gr=smoothstep(.0,.03,c.g-max(c.r,c.b)*.97);c*=1.+(facet(vW.xz,3.4)-.5)*.17*nr;if(uCity>.5)c=mix(c,vec3(.36,.325,.265)*(.94+.12*facet(vW.xz,4.)),clamp(mk.a*1.5-gr*.35,0.,1.)*.92);
         gR=1.;c*=1.-mk.b*.4;c=mix(c,vec3(.0203,.0762,.0976),gW);gR=mix(gR,.16,gW);c*=mix(1.,.72,uWet*(1.-gW));vec3 fn=normalize(cross(dFdx(vW),dFdy(vW)));float mac=texture2D(uNoise,vW.xz*.013).r,sl=max(uSnow,smoothstep(uSnowL-200.,uSnowL+200.,vW.y+mac*160.-80.)*mix(.3,1.,smoothstep(.55,.85,abs(fn.y)+.12)));c=mix(c,vec3(.80,.85,.91),step(.42,sl*.8+facet(vW.xz,4.6)*.25)*step(.05,sl)*(1.-gW));diffuseColor.rgb=c;`,
       roughnessmap_fragment: 'roughnessFactor=gR;', normal_fragment_maps: ONDE('gW'),

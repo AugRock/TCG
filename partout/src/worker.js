@@ -64,6 +64,7 @@ async function terrain({ z, x, y, res }) {
   c.fillStyle = '#7d8058'; c.fillRect(ox, oz, s, s); m.fillStyle = '#000'; m.fillRect(ox, oz, s, s);
   const ortho = await img?.draw(c, F, z, x, y, res, ox, oz, s);
   if (!ortho) for (const a of b.areas) { const col = COL[a.c] || COL[a.s]; if (!col || a.k === 0 && z >= 15 && a.c === 'urban' && 0) continue; c.fillStyle = col; c.beginPath(); for (const r of a.poly) { path(c, r); c.closePath(); } c.fill('evenodd'); }
+  else for (const a of b.areas) if (a.c === 'beach' || a.c === 'sand') { c.globalAlpha = .85; c.fillStyle = '#ddd0b0'; c.beginPath(); for (const r of a.poly) { path(c, r); c.closePath(); } c.fill('evenodd'); c.globalAlpha = 1; } // plages : jamais verdies
   m.fillStyle = '#fff'; c.fillStyle = '#4e6066';
   for (const w of b.water) for (const g of ortho ? [m] : [m, c]) { g.beginPath(); for (const r of w.poly) { path(g, r); g.closePath(); } g.fill('evenodd'); }
   for (const l of b.lines) if (l.t === 'stream') for (const g of ortho ? [m] : [m, c]) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(2.5, s / res); g.beginPath(); path(g, l.pts); g.stroke(); }
@@ -124,7 +125,7 @@ async function cityChunk({ x, y, lod }) {
   }
 
   const g = buildGround(t.net, base, dem, B, t.cc, t.J.filter(j => near(j, 30)), list);
-  out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks; if (g.land.i.length) { const l = g.land.pack(ox, oz); out.land = { n: l.n, pos: l.pos, i: l.i }; tr.push(l.pos.buffer, l.i.buffer); }
+  out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks; out.para = g.para; if (g.land.i.length) { const l = g.land.pack(ox, oz); out.land = { n: l.n, pos: l.pos, i: l.i }; tr.push(l.pos.buffer, l.i.buffer); }
   out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.blds = new Uint32Array(bg.blds); tr.push(out.blds.buffer); if (g.glis.length) { const L = new Float32Array(bg.edges.length + g.glis.length); L.set(bg.edges); L.set(g.glis, bg.edges.length); bg.edges = L; } out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
 
   // carte d'occupation du morceau (1,6 m/px) : sert à placer arbres et voitures, et à connaître la surface sous les roues

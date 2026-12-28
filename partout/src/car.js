@@ -61,7 +61,7 @@ export class Car {
   }
   bump(dt) { // chocs : trois cercles le long de la caisse contre les façades, arbres et voitures garées
     const R = this.B.W * .47, l = this.B.L / 2 - R; for (const o of [l, 0, -l]) {
-      const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw); let X = this.x + fx * o, Z = this.z + fz * o, bd = R, bn = null; this.w.collide(X, Z, R, e => { const [d, t] = segDist(X, Z, e[0], e[1], e[2], e[3]); if (d < bd && d > 1e-4) { bd = d; bn = [(X - e[0] - (e[2] - e[0]) * t) / d, (Z - e[1] - (e[3] - e[1]) * t) / d]; } }); if (!bn) continue; this.push(bn[0], bn[1], R - bd, o);
+      const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw); let X = this.x + fx * o, Z = this.z + fz * o, bd = R, bn = null; this.w.collide(X, Z, R, e => { const [d, t] = segDist(X, Z, e[0], e[1], e[2], e[3]); if (d < bd && d > 1e-4) { bd = d; bn = [(X - e[0] - (e[2] - e[0]) * t) / d, (Z - e[1] - (e[3] - e[1]) * t) / d]; } }, this.y); if (!bn) continue; this.push(bn[0], bn[1], R - bd, o);
     }
   }
   push(nx, nz, pen, o) { const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw); this.x += nx * pen; this.z += nz * pen; const wx = cy * this.vx + sy * this.vy, wz = -sy * this.vx + cy * this.vy, vn = wx * nx + wz * nz; if (vn >= 0) return; const tx = -nz, tz = nx, vt = (wx * tx + wz * tz) * .965, nn = -vn * .18, ux = nx * nn + tx * vt, uz = nz * nn + tz * vt; this.vx = ux * cy - uz * sy; this.vy = ux * sy + uz * cy; const lat = nx * sy + nz * cy; { const lon = nx * cy - nz * sy; if (this.vx > 0 && lon < 0 && o >= 0) this.yaw -= lat * Math.min(.06, -lon * .12); } this.hit = Math.max(this.hit, -vn); }

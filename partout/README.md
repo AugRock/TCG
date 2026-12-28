@@ -54,9 +54,15 @@ Les petites détections automatiques de « bâtiments » (tentes, camions, sculp
 - `src/lidar.js` lit le relevé laser : vraie hauteur, vraie forme de toit, clochers, et chaque arbre à sa place et à sa taille.
 - `src/lieux.js` liste les monuments sculptés à la main et `src/monuments.js` les construit : ceux dont la carte ne donne qu'un volume plein
   (tour Eiffel, tour de Tokyo, statue de la Liberté, Christ rédempteur, pyramide du Louvre, grande roue de Londres, Atomium, tour de Pise,
-  Golden Gate, pont de Brooklyn). Pour en ajouter un : une ligne dans `LIEUX`, une fonction dans `FAIT`.
+  Golden Gate, pont de Brooklyn, pont Gustave-Flaubert, Gros-Horloge). Pour en ajouter un : une ligne dans `LIEUX`, une fonction dans `FAIT`.
 - `src/people.js` anime les passants dans le shader (un seul appel de dessin) ; terrasses et bacs à fleurs sont posés devant les vrais cafés.
 - Un grand pont passe au-dessus de l'eau à une hauteur qui dépend de la largeur à franchir (`tirant` dans `src/roads.js`).
+- **Ponts** (`croisements` et `prepareRoads` dans `src/roads.js`) : la carte dit où est un pont en fraction de la route entière, or chaque case la coupe. `lireRoutes` (`src/tiles.js`)
+  recale ces fractions, au besoin avec la case voisine. Le tablier va jusqu'au haut du talus, laisse 5,3 m à la route du dessous et ne dépasse pas 10 % de pente.
+  Ses garde-corps arrêtent la voiture (`para`), et ce qui est dessous ne la gêne plus (`collide` dans `src/world.js`).
+- **Sol sans trou** : `land` (`src/roads.js`) est tout ce qui n'est ni route, ni trottoir, ni eau ; il est cousu à leurs bords et remplace le relief grossier autour de la voiture.
+- **Stationnement** : `r.pk` n'est rempli que s'il reste 5,3 m pour se croiser (3,1 m en sens unique) ; la circulation prend le milieu de la place libre (`voie` dans `src/traffic.js`).
+- **Rouen est la ville de référence** : la Sud III, le pont Flaubert, le Gros-Horloge et la cathédrale sont les premiers endroits à revoir après un changement.
 
 Limites connues : une façade cachée par des arbres ou des terrasses est mal mesurée ; les autres statues et les fontaines ne sont pas modelées ;
 hors de France, presque toutes les façades sont devinées, seuls les emprises, hauteurs, rues et commerces y sont réels.
