@@ -72,6 +72,11 @@ Les petites détections automatiques de « bâtiments » (tentes, camions, sculp
 - **Ponts** (`croisements` et `prepareRoads` dans `src/roads.js`) : la carte dit où est un pont en fraction de la route entière, or chaque case la coupe. `lireRoutes` (`src/tiles.js`)
   recale ces fractions, au besoin avec la case voisine. Le tablier va jusqu'au haut du talus, laisse 5,3 m à la route du dessous et ne dépasse pas 10 % de pente.
   Ses garde-corps arrêtent la voiture (`para`), et ce qui est dessous ne la gêne plus (`collide` dans `src/world.js`).
+- **Rues planes** (`src/relief.js`) : chaque route reçoit un profil en long régulier (`profils`) et le terrain est aplani dessous d'un bord à l'autre (`aplanir`). Au carrefour, la petite rue se cale sur la grande.
+  Deux quais superposés gardent chacun leur niveau, avec un talus entre eux. Près d'une limite de tuile, on n'utilise que ce que les deux voisines connaissent : elles trouvent la même hauteur.
+  Une route coupée par la limite n'est jamais prolongée vers l'intérieur de la tuile (`recale` dans `src/tiles.js`) : cela dessinait des rues qui n'existent pas.
+- **Rien sur la chaussée** (`src/gabarit.js`) : arbres, buissons, mobilier, voitures garées et tables passent par `Gabarit`, qui les déplace, les rapetisse ou les retire s'ils débordent sur une rue, un tram ou un pont.
+- **Un pont = un seul ouvrage** : les tabliers côte à côte se rejoignent à la même hauteur, murets, trottoirs et lignes s'arrêtent aux carrefours (`croise`, `libres` dans `src/roads.js`), et tout garde-corps retient la voiture.
 - **Sol sans trou** : `land` (`src/roads.js`) est tout ce qui n'est ni route, ni trottoir, ni eau ; il est cousu à leurs bords et remplace le relief grossier autour de la voiture.
 - **Stationnement** : `r.pk` n'est rempli que s'il reste 5,3 m pour se croiser (3,1 m en sens unique) ; la circulation prend le milieu de la place libre (`voie` dans `src/traffic.js`).
 - **Rouen est la ville de référence** : la Sud III, le pont Flaubert, le Gros-Horloge et la cathédrale sont les premiers endroits à revoir après un changement.

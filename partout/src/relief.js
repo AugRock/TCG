@@ -3,7 +3,7 @@
 import { segDist, EdgeGrid } from './buildings.js';
 import { clamp } from './geo.js';
 
-const PAS = 4, FEN = 28, MAILLE = 2, MARGE = 26, RACCORD = 5; // points du profil, fenêtre de lissage, grille du terrain, débord autour du morceau, largeur du raccord
+const PAS = 4, MAILLE = 2, MARGE = 26, RACCORD = 5; // points du profil, grille du terrain, débord autour du morceau, largeur du raccord
 const concerne = r => (r.drive || r.rail || r.cls === 'pedestrian') && r.cls !== 'steps';
 
 function point(r, s) { const L = r.long; let i = 1; while (i < L.length - 1 && L[i] < s) i++; const p = r.pts[i - 1], q = r.pts[i], l = L[i] - L[i - 1] || 1, t = clamp((s - L[i - 1]) / l, 0, 1); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; }
@@ -12,6 +12,7 @@ export const hauteurRoute = (r, s) => { const u = clamp(s / r.ds, 0, r.Y.length 
 // Profil en long de toutes les routes d'une tuile. box : emprise des données (la tuile et sa bordure, large de `bord`). De part et d'autre d'une limite
 // de tuile, on n'utilise que ce que les deux voisines connaissent, de la même façon : elles trouvent la même hauteur, et le sol se raccorde sans trou.
 export function profils(roads, net, dem, box, bord, eau = []) {
+  const FEN = dem.soft ? 60 : 28; // fenêtre de lissage : plus longue là où le relevé (radar) voit encore des bosses de toits
   const dedans = p => Math.min(p[0] - box[0], p[1] - box[1], box[2] - p[0], box[3] - p[1]) - bord, propre = p => clamp((dedans(p) - 8) / 20, 0, 1); // 0 près de la limite de tuile, 1 dès qu'on en est loin
   const R = roads.filter(r => concerne(r) && r.len >= 1 && r.pts.length > 1), bouts = new Map(), noeuds = new Map(), dir = (r, e) => { const P = r.pts, n = P.length, a = e ? P[n - 1] : P[0], b = e ? P[n - 2] : P[1], l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [(a[0] - b[0]) / l, (a[1] - b[1]) / l]; }; // direction sortante
   for (const r of R) {
@@ -72,7 +73,8 @@ export function aplanir(dem, bandes, ox, oz, s) {
       const p = b.P[k - 1], r = b.P[k], ax = Math.min(p[0], r[0]) - m, bx = Math.max(p[0], r[0]) + m, az = Math.min(p[1], r[1]) - m, bz = Math.max(p[1], r[1]) + m; if (bx < x0 || az > z1 || ax > x1 || bz < z0) continue;
       for (let j = Math.max(0, Math.ceil(az / MAILLE) - j0); j <= Math.min(n - 1, Math.floor(bz / MAILLE) - j0); j++) for (let i = Math.max(0, Math.ceil(ax / MAILLE) - i0); i <= Math.min(n - 1, Math.floor(bx / MAILLE) - i0); i++) { const [d, t] = segDist((i + i0) * MAILLE, (j + j0) * MAILLE, p[0], p[1], r[0], r[1]); if (d >= m) continue; const c = j * n + i; if (vu[c] !== q) { vu[c] = q; D[c] = 1e9; touche.push(c); } if (d < D[c]) { D[c] = d; Y[c] = p[2] + (r[2] - p[2]) * t; if (b.h0) C[c] = p[3] + (r[3] - p[3]) * t; } }
     }
-    for (const c of touche) { const d = D[c], hp = b.h0 ? b.h0 + (b.hp - b.h0) * C[c] : b.hp, u = clamp((d - hp) / RACCORD, 0, 1), f = 1 - u * u * (3 - 2 * u), e = Math.max(0, d - b.w * .35), w = f * b.k / (1 + e * e * e * e); if (w <= 0) continue; W[c] += w; T[c] += w * Y[c]; if (f > A[c]) A[c] = f; }
+    for (const c of touche) { const d = D[c], hp = b.h0 ? b.h0 + (b.hp - b.h0) * C[c] : b.hp, u = clamp((d - hp) / RACCORD, 0, 1), f = 1 - u * u * (3 - 2 * u), e = Math.max(0, d - b.w - .4) * 2, v = d / b.w, w = f * b.k / (1 + 5 * Math.min(1, v * v * v * v)) / (1 + e * e * e * e); // chacune reste maîtresse de sa chaussée ; entre deux rues de hauteurs différentes, le talus tient dans l'intervalle
+      if (w <= 0) continue; W[c] += w; T[c] += w * Y[c]; if (f > A[c]) A[c] = f; }
   });
   const g = new Int16Array(N); for (let c = 0; c < N; c++) if (W[c] > 0) g[c] = clamp(Math.round(A[c] * (T[c] / W[c] - dem.h((c % n + i0) * MAILLE, (Math.floor(c / n) + j0) * MAILLE)) * 100), -32000, 32000);
   const niv = { g, i0, j0, n }, h = (x, z) => dem.h(x, z) + correction(niv, x, z);
