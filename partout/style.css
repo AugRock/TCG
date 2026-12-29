@@ -27,7 +27,7 @@ h1{margin:0;font-size:clamp(50px,min(10vw,12vh),112px);font-weight:800;line-heig
 #hud button,#hud a{pointer-events:auto}
 #town{display:inline-flex;align-items:baseline;gap:12px;background:var(--sign);color:var(--ink);border-radius:8px;box-shadow:inset 0 0 0 4px var(--red),0 3px 14px rgba(0,0,0,.28);padding:13px 20px 9px;max-width:min(76vw,560px)}
 #city{font-size:24px;font-weight:800;line-height:1.05;letter-spacing:-.01em}#now{font-weight:400;font-size:15px;white-space:nowrap}
-#street{display:table;margin-top:8px;background:var(--enamel);color:#fff;border-radius:4px;box-shadow:inset 0 0 0 3px var(--leaf),0 3px 14px rgba(0,0,0,.28);padding:10px 16px 6px;font-weight:700;font-size:17px;transition:opacity .3s}#street:empty{opacity:0}
+#street{display:table;margin-top:8px;background:var(--enamel);color:#fff;border-radius:4px;box-shadow:inset 0 0 0 3px var(--leaf),0 3px 14px rgba(0,0,0,.28);padding:10px 16px 6px;font-weight:700;font-size:17px;}#street:empty{display:none}
 #map{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));width:min(210px,27vw);height:auto;aspect-ratio:1;border-radius:50%;box-shadow:0 0 0 4px var(--sign),0 3px 18px rgba(0,0,0,.4)}
 #speed{position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;align-items:end;column-gap:14px;text-shadow:0 2px 12px rgba(0,0,0,.55);text-align:right}
 #speed b{font-size:clamp(58px,9vw,96px);font-weight:800;line-height:.8;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#speed span{grid-column:1;font-weight:600}

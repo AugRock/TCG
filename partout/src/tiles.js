@@ -109,8 +109,8 @@ function recale(pts, cons, pos, bord, voisins, id) {
   for (const c of cons) { const q = pos.get(c.connector_id); if (!q) continue; const s = surLigne(q, pts, S); if (s >= 0) R.push([c.at, s]); }
   for (const V of voisins || []) for (const m of V?.get(id) || []) for (const [coupe, q, s] of [[c0, pts[0], 0], [c1, pts[pts.length - 1], L]]) { const b = coupe ? surLigne(q, m.pts, m.S, 4) : -1; if (b >= 0) for (const [at, t] of m.R) if (s ? t > b : t < b) R.push([at, s + t - b]); }
   R.sort((a, b) => a[0] - b[0]); const a = R[0], z = R[R.length - 1], sur = R.length > 1 && z[1] - a[1] > 8 && z[0] > a[0], k = sur ? (z[1] - a[1]) / (z[0] - a[0]) : 0;
-  const o = pts.slice(), loin = (e, d) => { const p = d ? o[o.length - 1] : o[0], q = d ? o[o.length - 2] : o[1], l = Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + (p[0] - q[0]) / l * e, p[1] + (p[1] - q[1]) / l * e]; }, u = c0 ? loin(BOUT, 0) : null, v = c1 ? loin(BOUT, 1) : null; if (u) o.unshift(u); if (v) o.push(v);
-  const d0 = u ? BOUT : 0, T = L + d0 + (v ? BOUT : 0); return { pts: o, nu: pts, sur, f: t => (a[1] + (t - a[0]) * k + d0) / T };
+  const o = pts.slice(), loin = (e, d) => { const p = d ? o[o.length - 1] : o[0], q = d ? o[o.length - 2] : o[1], l = Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + (p[0] - q[0]) / l * e, p[1] + (p[1] - q[1]) / l * e]; }, libre = d => { let e = 0; while (e < BOUT && bord(loin(e + 3, d))) e += 3; return e; }, d0 = c0 ? libre(0) : 0, d1 = c1 ? libre(1) : 0, u = d0 ? loin(d0, 0) : null, v = d1 ? loin(d1, 1) : null; if (u) o.unshift(u); if (v) o.push(v); // ce prolongement ne revient jamais dans la tuile : ce serait une rue qui n'existe pas
+  const T = L + d0 + d1; return { pts: o, nu: pts, sur, f: t => (a[1] + (t - a[0]) * k + d0) / T };
 }
 // routes d'une tuile ; un pont à cheval sur le bord se situe grâce à la tuile voisine
 export async function lireRoutes(src, tt, z, x, y) {

@@ -6,13 +6,14 @@ import { chunkMat, plain, patch, U, LEAFV, carMaterial } from './materials.js';
 import { treeGeo, propGeos, simpleCar, tinyCar } from './models.js';
 import { EdgeGrid } from './buildings.js';
 import { signAtlas } from './signs.js';
+import { correction } from './relief.js';
 
 const CARCOL = ['#c9cbcc', '#8b8f93', '#1d1f22', '#f1f1ee', '#3b4650', '#7a1f1f', '#27446b', '#5b5f58', '#b7a88c', '#e7e7e3', '#2a2c2f', '#596b78'];
 
 const PETIT = /^(table|parasol|bac|bench|bin|bollard|hydrant|bikes|cabinet|postbox|recycling|shelter)/;
 export class World {
   constructor(frame, scene, M, q, release, imagery) {
-    this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, demZoom(frame)); this.cells = new Map(); this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
+    this.f = frame; this.scene = scene; this.M = M; this.q = q; this.dem = new Dem(frame, demZoom(frame)); this.cells = new Map(); { const d = this.dem, h = d.h.bind(d); d.h = (x, z) => { const c = this.cellAt(x, z); return c?.niv ? h(x, z) + correction(c.niv, x, z) : h(x, z); }; } /* le même terrain aplani que dans les ateliers */ this.nodes = new Map(); this.navs = new Map(); this.cc = ''; this.onNav = null; this.errors = [];
     this.root = new THREE.Group(); scene.add(this.root); this.seq = 0; this.wait = new Map(); this.busy = []; this.queue = []; this.bm = { drop: 0 };
     this.workers = Array.from({ length: q.workers }, () => { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.load = 0; w.onmessage = e => { const { id, r, err } = e.data, p = this.wait.get(id); if (!p) return; this.wait.delete(id); w.load--; err ? p.no(err) : p.ok(r); }; w.onerror = e => this.errors.push('worker ' + e.message); w.postMessage({ id: 0, type: 'init', fin: q.near > 260, serre: q.map < 1024, villes: Math.max(4, Math.ceil(q.villes / q.workers)), lat: frame.lat, lon: frame.lon, release, imagery }); return w; });
     this.trees = [0, 1, 2, 3].map(l => [0, 1, 2, 3].map(t => treeGeo(t, l & 1, l > 1))); const CK = ['hatch', 'suv', 'sedan', 'van']; this.carGeo = [CK.map(k => simpleCar(k, true)), CK.map(k => simpleCar(k)), CK.map(k => tinyCar(k))]; this.carMat = carMaterial(); this.pool = null; this.spot = null; this.propMat = plain({ vertexColors: true, roughness: .8, metalness: .05, flatShading: true }, 'prop'); this.headMat = plain({ color: 0xfff2dc, roughness: .4 }, 'lampHead');
@@ -99,8 +100,8 @@ export class World {
       for (let i = 0; i < d.trees.length; i += 7) if (d.trees[i + 4] % 4 < 3) { const x = d.trees[i], z = d.trees[i + 2], r = .22; cg.add(x - r, z - r, x + r, z - r, 1); cg.add(x + r, z - r, x + r, z + r, 1); cg.add(x + r, z + r, x - r, z + r, 1); cg.add(x - r, z + r, x - r, z - r, 1); }
       for (let i = 0; i < d.cars.length; i += 5) { const x = d.cars[i], z = d.cars[i + 2], a = d.cars[i + 3], cx = Math.cos(a), cz = -Math.sin(a), P = [[-2.1, -.85], [2.1, -.85], [2.1, .85], [-2.1, .85]].map(([u, v]) => [x + cx * u - cz * v, z + cz * u + cx * v]); for (let k = 0; k < 4; k++) cg.add(P[k][0], P[k][1], P[(k + 1) % 4][0], P[(k + 1) % 4][1], 2); }
       const pg = d.para?.length ? new EdgeGrid(16) : null; if (pg) for (let i = 0; i < d.para.length; i += 5) pg.add(d.para[i], d.para[i + 1], d.para[i + 2], d.para[i + 3], d.para[i + 4]);
-      c.next = { par: pg, col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, walks: d.walks, sits: d.sits, wk: null, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
-    } else c.next = { par: null, col: null, surf: null, decks: null, fac: null, walks: null, sits: null, wk: null, blds: null, bcol: null, wallMesh: null, railMesh: null, signMesh: null, fst: null };
+      c.next = { niv: d.niv, par: pg, col: cg, surf: d.surf, decks: d.decks, lamps: d.lamps, walks: d.walks, sits: d.sits, wk: null, fac: wm && d.fac, blds: d.blds, bcol: null, wallMesh: wm, railMesh: rm, signMesh: sm };
+    } else c.next = { niv: d.niv, par: null, col: null, surf: null, decks: null, fac: null, walks: null, sits: null, wk: null, blds: null, bcol: null, wallMesh: null, railMesh: null, signMesh: null, fst: null };
     this.plant(G, d, lod);
     if (old) { this.root.remove(old); this.freeGroup(old); } c.maskTex?.dispose(); c.group = G; c.lod = lod; c.maskTex = mask; c.ground = c.nextGround; c.nextGround = null; const vieux = c.land; c.land = c.nextLand || null; c.nextLand = null; Object.assign(c, c.next); if (lod) c.lamps = null;
     G.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); G.updateMatrixWorld(true); this.root.add(G); this.link(); vieux?.dispose();
@@ -141,14 +142,14 @@ export class World {
   }
   freeGroup(g) { g.traverse(o => { if (o.isMesh) { if (o.userData.ownMat) o.material.dispose(); if (o.isInstancedMesh) o.dispose(); if (!Object.values(this.pg || {}).includes(o.geometry)) { const g = o.geometry; if (!o.isInstancedMesh) g.dispose(); else if (g.attributes.aSeed) { for (const k of Object.keys(g.attributes)) if (k !== 'aSeed') g.deleteAttribute(k); g.dispose(); } } if (o.userData.own) { o.material.map?.dispose(); o.material.dispose(); } } }); }
   free(c) { c.dead = true; this.carsDirty = true; if (c.group) { this.root.remove(c.group); this.freeGroup(c.group); c.group = null; } c.maskTex?.dispose(); if (c.land) { const n = this.nodes.get('16/' + c.x + '/' + c.y); if (n?.mesh && n.fond) n.mesh.geometry = n.fond; c.land.dispose(); c.land = null; }
-    c.group = c.maskTex = c.ground = c.roofU = c.photo = c.col = c.par = c.surf = c.decks = c.lamps = c.walks = c.sits = c.wk = c.fac = c.fst = c.blds = c.bcol = c.wallMesh = c.railMesh = c.signMesh = c.next = null; }
+    c.group = c.niv = c.maskTex = c.ground = c.roofU = c.photo = c.col = c.par = c.surf = c.decks = c.lamps = c.walks = c.sits = c.wk = c.fac = c.fst = c.blds = c.bcol = c.wallMesh = c.railMesh = c.signMesh = c.next = null; }
 
   cellAt(x, z) { const [a, b] = this.f.tileAt(16, x, z); return this.cells.get(Math.floor(a) + '/' + Math.floor(b)); }
   // Hauteur et nature du sol sous un point ; y sert à choisir entre le pont et ce qui passe dessous
   ground(x, z, y = 1e9) {
     let h = this.dem.h(x, z), k = 3; const c = this.cellAt(x, z);
     if (c?.surf) { const i = clamp((x - c.ox) / c.s * 512 | 0, 0, 511), j = clamp((z - c.oz) / c.s * 512 | 0, 0, 511); k = c.surf[j * 512 + i]; if (k === 2) h += .13; else if (k === 4) h = Math.min(this.dem.water(x, z), h) - .5; }
-    const D = c?.decks; if (D) for (const d of D) { const P = d.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (Math.abs(x - a[0]) > 20 || Math.abs(z - a[1]) > 20) continue; const t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2; if (t < -.05 || t > 1.05) continue; const o = Math.abs((x - a[0]) * dz - (z - a[1]) * dx) / Math.sqrt(l2); if (o > d.hw) continue; const g = a[2] + (b[2] - a[2]) * clamp(t, 0, 1) + .02; if (g < y + 1.2 && (g > h || k === 4)) { h = g; k = 3; } } }
+    const D = c?.decks; if (D) for (const d of D) { const P = d.p; for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (Math.abs(x - a[0]) > 20 || Math.abs(z - a[1]) > 20) continue; const t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2; if (t < -.05 || t > 1.05) continue; const o = ((z - a[1]) * dx - (x - a[0]) * dz) / Math.sqrt(l2); if (Math.abs(o) > 45) continue; const u = clamp(t, 0, 1); if (o < -(a[3] + (b[3] - a[3]) * u) || o > a[4] + (b[4] - a[4]) * u) continue; const g = a[2] + (b[2] - a[2]) * clamp(t, 0, 1) + .02; if (g < y + 1.2 && (g > h || k === 4)) { h = g; k = 3; } } }
     return [h, k];
   }
   // y donné (la voiture) : sur un tablier, on ignore ce qui est dessous et on bute contre les garde-corps à sa hauteur

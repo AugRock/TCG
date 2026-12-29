@@ -3,7 +3,9 @@ import { Frame, hash, clamp } from './geo.js';
 import { Dem, demZoom } from './dem.js';
 import { TileSource, lireRoutes, parseBuildings, parseBase, parsePlaces, landmarks, columnize, countryOf, area } from './tiles.js';
 import { prepare, buildBuildings, inside, segDist, EdgeGrid, S } from './buildings.js';
-import { prepareRoads, tirant, buildGround, K, leftHand, resample, off, fromC, lenOf, union } from './roads.js';
+import { prepareRoads, tirant, buildGround, flanc, K, leftHand, resample, off, fromC, lenOf, union } from './roads.js';
+import { profils, aplanir } from './relief.js';
+import { Gabarit } from './gabarit.js';
 import { Imagery } from './imagery.js';
 import { place, proches, tablier } from './lieux.js';
 import { Lidar, refine, trees as laserTrees } from './lidar.js';
@@ -21,8 +23,9 @@ async function cityTile(tx, ty, plein) {
     const s = F.tileSize(14), [ox, oz] = F.tileOrigin(14, tx, ty); await dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200);
     if (!cc) cc = countryOf(at) || countryOf(null, await src.raw('places', 14, tx, ty)) || cc;
     const pose = tablier(F); const list = place(F, parseBuildings(src, bt, 14, tx, ty)); columnize(list); const grid = prepare(list, cc, F.lat, F.lon), roads = await lireRoutes(src, tt, 14, tx, ty), grand = roads.some(r => r.fl.bridge.length && lenOf(r.pts) > 60), large = grand ? await baseTile(11, tx >> 3, ty >> 3) : null, S11 = F.tileSize(11), O11 = F.tileOrigin(11, tx >> 3, ty >> 3), eau = large && tirant(large.water, dem, [O11[0], O11[1], O11[0] + S11, O11[1] + S11]), hauteur = pose || eau ? (x, z) => Math.max(pose ? pose(x, z) : -1e9, eau ? eau(x, z) : -1e9) : undefined, net = prepareRoads(roads, grid, dem, cc, hauteur);
+    const bord = s / 64, bandes = profils(roads, net, dem, [ox - bord, oz - bord, ox + s + bord, oz + s + bord], bord, base.water);
     const J = [], L = tt.connector; if (L) for (let i = 0; i < L.length; i++) { const f = L.feature(i), n = net.node.get(f.properties.id); if (n && n.n >= 3) { const q = src.geom(f, 14, tx, ty)[0][0]; J.push([q[0], q[1], n.w]); } }
-    return { tx, ty, ox, oz, s, base, list, grid, roads, net, J, cc, shops: null };
+    return { tx, ty, ox, oz, s, base, list, grid, roads, net, bandes, gab: new Gabarit(net, flanc), J, cc, shops: null };
   });
   if (plein) await (t.plein ??= (async () => { const [pl, at] = await Promise.all([src.raw('places', 14, tx, ty), src.raw('addresses', 14, tx, ty)]); t.cc = countryOf(at) || t.cc; landmarks(src, pl, 14, tx, ty, t.list); for (const b of t.list) b.o = null; t.grid = prepare(t.list, t.cc, F.lat, F.lon); })());
   return t;
@@ -96,16 +99,18 @@ function boxBlur(a, w, r) {
 
 async function cityChunk({ x, y, lod }) {
   const s = F.tileSize(16), [ox, oz] = F.tileOrigin(16, x, y), B = [ox, oz, ox + s, oz + s], [t, las] = await Promise.all([cityTile(x >> 2, y >> 2, !lod).then(t => dem.ensure(ox - 200, oz - 200, ox + s + 200, oz + s + 200).then(() => t)), Promise.race([lidar.get(x, y, lod), new Promise(r => setTimeout(r, lod ? 7000 : 4500))])]), near = (q, m) => q[0] > ox - m && q[1] > oz - m && q[0] < ox + s + m && q[1] < oz + s + m;
-  const list = t.list.filter(b => b.cx >= ox && b.cz >= oz && b.cx < ox + s && b.cz < oz + s), out = { ox, oz, s, cc: t.cc }, tr = [];
-  for (const b of list) { b.o ??= { ax: b.ax, roof: b.roof, eave: b.eave, rh: b.rh, H: b.H, fl: b.fl, libre: null, lid: null, dirL: null }; Object.assign(b, b.o); if (las) refine(b, las, dem, lod, t.list); if (b.corps && !b.lid && !b.libre && b.A > 250) { let h = 0, n = 0; for (const q of t.list.concat(b.hors)) if (q.par === b && q.minH < 3 && q.H) { h += (q.eave || q.H) * q.A; n += q.A; } if (n) { b.eave = b.H = clamp(h / n * .8, 4, 60); b.rh = 0; b.roof = 'flat'; b.fl = Math.max(1, Math.round(b.eave / (b.fh || 3.3))); b.lid = { t: 'flat' }; } } } // on repart toujours des données de la carte
+  const sol0 = aplanir(dem, t.bandes, ox, oz, s); // le relief, aplani sous les rues
+  const list = t.list.filter(b => b.cx >= ox && b.cz >= oz && b.cx < ox + s && b.cz < oz + s), out = { ox, oz, s, cc: t.cc, niv: sol0.niv }, tr = [sol0.niv.g.buffer];
+  for (const b of list) { b.o ??= { ax: b.ax, roof: b.roof, eave: b.eave, rh: b.rh, H: b.H, fl: b.fl, libre: null, lid: null, dirL: null }; Object.assign(b, b.o); if (las) refine(b, las, sol0, lod, t.list); if (b.corps && !b.lid && !b.libre && b.A > 250) { let h = 0, n = 0; for (const q of t.list.concat(b.hors)) if (q.par === b && q.minH < 3 && q.H) { h += (q.eave || q.H) * q.A; n += q.A; } if (n) { b.eave = b.H = clamp(h / n * .8, 4, 60); b.rh = 0; b.roof = 'flat'; b.fl = Math.max(1, Math.round(b.eave / (b.fh || 3.3))); b.lid = { t: 'flat' }; } } } // on repart toujours des données de la carte
   const put = g => { for (const k in g) if (g[k]?.buffer) tr.push(g[k].buffer); return g; };
-  const shops = lod ? null : await assignShops(t), bg = buildBuildings(list, dem, lod, shops);
+  const shops = lod ? null : await assignShops(t), bg = buildBuildings(list, sol0, lod, shops);
   out.wall = put(bg.wall.pack(ox, oz)); out.roof = put(bg.roof.pack(ox, oz)); if (bg.rail.v) out.rail = put(bg.rail.pack(ox, oz));
   let ymax = -1e9, ymin = 1e9; for (const b of list) { ymax = Math.max(ymax, b.y + b.H + 6); ymin = Math.min(ymin, b.y); } out.ymax = ymax; out.ymin = ymin;
-  const trees = [], T = (X, Z, k, sc, sd, w = sc) => trees.push(X, dem.h(X, Z) - .05, Z, sc, k, sd, w); let vrais = null;
+  const trees = [], T = (X, Z, k, sc, sd, w = sc) => trees.push(X, sol0.h(X, Z) - .05, Z, sc, k, sd, w); let vrais = null;
   if (las) { // vrais arbres, vus par le laser
     const m = 320, bc = canvas(m, m), c = bc.getContext('2d', { willReadFrequently: true }), e = 8, q = m / (s + 2 * e); c.setTransform(q, 0, 0, q, (e - ox) * q, (e - oz) * q); c.fillStyle = c.strokeStyle = '#fff'; c.lineWidth = 1.6; for (const b of t.list) if (b.bb[2] > ox - e && b.bb[3] > oz - e && b.bb[0] < ox + s + e && b.bb[1] < oz + s + e) { c.beginPath(); path(c, b.ring); c.closePath(); c.fill(); c.stroke(); }
-    const d = c.getImageData(0, 0, m, m).data, mask = (X, Z) => { const i = (X - ox + e) * q | 0, j = (Z - oz + e) * q | 0; return i < 0 || j < 0 || i >= m || j >= m || d[(j * m + i) * 4 + 3] > 90; }; vrais = laserTrees(las, B, mask, lod ? 11 : 3.8, lod ? 360 : 900); const alt = dem.h(ox + s / 2, oz + s / 2);
+    c.lineCap = 'butt'; for (const b of t.net.bridges) { c.lineWidth = 2 * flanc(b) + 3; c.beginPath(); path(c, b.prof); c.stroke(); } // le laser voit le tablier d'un pont en hauteur : ce n'est pas un arbre
+    const d = c.getImageData(0, 0, m, m).data, mask = (X, Z) => { const i = (X - ox + e) * q | 0, j = (Z - oz + e) * q | 0; return i < 0 || j < 0 || i >= m || j >= m || d[(j * m + i) * 4 + 3] > 90; }; vrais = laserTrees(las, B, mask, lod ? 11 : 3.8, lod ? 360 : 900); const alt = sol0.h(ox + s / 2, oz + s / 2);
     for (const [X, Z, H, r0] of vrais) { const r = clamp(r0, H * .17, H * .4), h = hash(X * 9, Z * 9), pin = alt > 1500 ? h < .85 : H > 9 && H / r > 4.6 ? h < .75 : alt > 800 && h < .4; T(X, Z, pin ? 1 : H < 3.8 && r > 1 ? 3 : 0, pin ? H / 8.9 : H < 3.8 && r > 1 ? H / 1.5 : H / 8.5, h, pin ? clamp(r / 2.3, .5, 2.2) : H < 3.8 && r > 1 ? r / .8 : clamp(r / 2.6, .42, 2.3)); }
   }
   const pres = (X, Z, d) => vrais.some(v => Math.abs(v[0] - X) < d && Math.abs(v[1] - Z) < d);
@@ -121,17 +126,17 @@ async function cityChunk({ x, y, lod }) {
       const a = base.areas.find(a => (a.c === 'forest' || a.c === 'wood') && inside(a.poly[0], px, pz) && !a.poly.slice(1).some(h => inside(h, px, pz))); if (!a) continue;
       let ok = true; t.grid.near(px, pz, 4, () => { ok = false; }); if (ok) T(px, pz, a.needle || F.lat > 58 ? 1 : 0, 1.1 + hash(X, Z, 3) * .5, hash(X, Z, 4));
     } }
-    out.trees = new Float32Array(trees); tr.push(out.trees.buffer); return [out, tr];
+    out.trees = new Float32Array(t.gab.arbres(trees, sol0.h, () => true)); tr.push(out.trees.buffer); return [out, tr];
   }
 
-  const g = buildGround(t.net, base, dem, B, t.cc, t.J.filter(j => near(j, 30)), list);
+  const g = buildGround(t.net, base, sol0, B, t.cc, t.J.filter(j => near(j, 30)), list);
   out.ground = put(g.G.pack(ox, oz)); if (g.M.k.length) out.marks = put(g.M.pack(ox, oz)); if (g.wat.k.length) out.water = put(g.wat.pack(ox, oz)); out.decks = g.decks; out.para = g.para; if (g.land.i.length) { const l = g.land.pack(ox, oz); out.land = { n: l.n, pos: l.pos, i: l.i }; tr.push(l.pos.buffer, l.i.buffer); }
   out.fac = new Float32Array(bg.fac); tr.push(out.fac.buffer); out.blds = new Uint32Array(bg.blds); tr.push(out.blds.buffer); if (g.glis.length) { const L = new Float32Array(bg.edges.length + g.glis.length); L.set(bg.edges); L.set(g.glis, bg.edges.length); bg.edges = L; } out.edges = new Float32Array(bg.edges); tr.push(out.edges.buffer);
 
   // carte d'occupation du morceau (1,6 m/px) : sert à placer arbres et voitures, et à connaître la surface sous les roues
   const R = 512, oc = canvas(R, R), o = oc.getContext('2d', { willReadFrequently: true }); o.setTransform(R / s, 0, 0, R / s, -ox * R / s, -oz * R / s);
   const fillC = (P, col) => { o.fillStyle = col; o.beginPath(); for (const r of P) { path(o, fromC(r)); o.closePath(); } o.fill('evenodd'); };
-  o.fillStyle = '#000'; o.fillRect(ox, oz, s, s); fillC(g.green, '#400'); fillC(g.ped, '#00f'); fillC(g.side, '#800'); fillC(g.hard, '#c00'); fillC(g.water, '#f00');
+  o.fillStyle = '#000'; o.fillRect(ox, oz, s, s); fillC(g.green, '#400'); fillC(g.water, '#f00'); fillC(g.ped, '#00f'); fillC(g.side, '#800'); fillC(g.hard, '#c00');
   o.fillStyle = '#0f0'; for (const b of t.list) if (b.bb[2] > ox && b.bb[3] > oz && b.bb[0] < ox + s && b.bb[1] < oz + s) { o.beginPath(); path(o, b.ring); o.closePath(); o.fill(); }
   const od = o.getImageData(0, 0, R, R).data, at = (X, Z) => { const i = clamp((X - ox) / s * R | 0, 0, R - 1), j = clamp((Z - oz) / s * R | 0, 0, R - 1), k = (j * R + i) * 4; return od[k + 1] > 128 ? 5 : od[k + 2] > 128 ? 6 : od[k] > 230 ? 4 : od[k] > 170 ? 3 : od[k] > 100 ? 2 : od[k] > 30 ? 1 : 0; };
   const surf = new Uint8Array(R * R); for (let i = 0; i < R * R; i++) surf[i] = od[i * 4 + 1] > 128 ? 5 : od[i * 4 + 2] > 128 ? 6 : od[i * 4] > 230 ? 4 : od[i * 4] > 170 ? 3 : od[i * 4] > 100 ? 2 : od[i * 4] > 30 ? 1 : 0;
@@ -149,15 +154,16 @@ async function cityChunk({ x, y, lod }) {
   }
   if (vrais) for (let i = trees.length - 7; i >= 0; i -= 7) { // le laser voit le haut du feuillage : le tronc, lui, n'est jamais sur la chaussée
     const x = trees[i], z = trees[i + 2], libre = (X, Z) => { const k = at(X, Z); return k !== 3 && k !== 5 && k !== 4; }; if (libre(x, z)) continue; let p = null; for (let r = 1.2; r < 7 && !p; r += 1.2) for (let a = 0; a < 8; a++) { const X = x + Math.cos(a * .7854) * (r + .7), Z = z + Math.sin(a * .7854) * (r + .7); if (inB(X, Z) && libre(X, Z)) { p = [X, Z]; break; } }
-    if (p) { trees[i] = p[0]; trees[i + 1] = dem.h(p[0], p[1]) - .05; trees[i + 2] = p[1]; } else trees.splice(i, 7);
+    if (p) { trees[i] = p[0]; trees[i + 1] = sol0.h(p[0], p[1]) - .05; trees[i + 2] = p[1]; } else trees.splice(i, 7);
   }
+  { const T2 = t.gab.arbres(trees, sol0.h, (X, Z) => { const k = at(X, Z); return k !== 5 && k !== 4; }); trees.length = 0; for (const v of T2) trees.push(v); }
   { const g = rues(t); for (let i = 0; i < trees.length; i += 7) { if (trees[i + 4] > 3) continue; let pres = 0; const x = trees[i], z = trees[i + 2]; g.near(x, z, 22, e => { if (!pres && segDist(x, z, e[0], e[1], e[2], e[3])[0] < 24) pres = 1; }); if (!pres) trees[i + 4] += 4; } } // loin des rues : arbre plus simple
   for (const m of proches(F)) if (!m.b) for (let i = trees.length - 7; i >= 0; i -= 7) if (Math.hypot(trees[i] - m.x, trees[i + 2] - m.z) < (m.vide || m.R * .85)) trees.splice(i, 7); // pas d'arbre dans un monument
   out.trees = new Float32Array(trees); tr.push(out.trees.buffer);
 
   // mobilier urbain
-  const props = {}, prop = (k, X, Z, rot, dy = 0) => { (props[k] ??= []).push(X, dem.h(X, Z) + dy, Z, rot); }, lh = leftHand(t.cc), lamps = [], lampG = new EdgeGrid(24);
-  const lamp = (X, Z) => { const n = g.nearest(X, Z, 14); if (n && n.d < n.s.w / 2 + .3) { const k = (n.s.w / 2 + .6) / Math.max(.2, n.d) || 1; const sx = n.d < .2 ? -n.tz * (n.s.w / 2 + .6) : (X - n.x) * k, sz = n.d < .2 ? n.tx * (n.s.w / 2 + .6) : (Z - n.z) * k; X = n.x + sx; Z = n.z + sz; } prop('lamp', X, Z, n ? Math.atan2(-(n.z - Z), n.x - X) : 0, .12); lamps.push([X, Z]); lampG.add(X, Z, X, Z, 0); };
+  const props = {}, prop = (k, X, Z, rot, dy = 0) => { const y = sol0.h(X, Z) + dy, p = t.gab.objet(k, X, Z, y, (a, b) => { const s = at(a, b); return s !== 5 && s !== 4; }); if (!p) return null; (props[k] ??= []).push(p[0], p[0] === X && p[1] === Z ? y : sol0.h(p[0], p[1]) + dy, p[1], rot); return p; }, lh = leftHand(t.cc), lamps = [], lampG = new EdgeGrid(24);
+  const lamp = (X, Z) => { const n = g.nearest(X, Z, 14); if (n && n.d < n.s.w / 2 + .3) { const k = (n.s.w / 2 + .6) / Math.max(.2, n.d) || 1; const sx = n.d < .2 ? -n.tz * (n.s.w / 2 + .6) : (X - n.x) * k, sz = n.d < .2 ? n.tx * (n.s.w / 2 + .6) : (Z - n.z) * k; X = n.x + sx; Z = n.z + sz; } const p = prop('lamp', X, Z, n ? Math.atan2(-(n.z - Z), n.x - X) : 0, .12); if (p) { lamps.push(p); lampG.add(p[0], p[1], p[0], p[1], 0); } };
   for (const p of base.props) {
     if (!inB(p.x, p.z)) continue; const n = g.nearest(p.x, p.z, 12), rot = n ? Math.atan2(-(n.z - p.z), n.x - p.x) : hash(p.x, p.z) * 6.28, dy = at(p.x, p.z) === 2 ? .13 : 0;
     if (p.t === 'street_lamp') lamp(p.x, p.z);
@@ -167,6 +173,7 @@ async function cityChunk({ x, y, lod }) {
     else { const k = { bench: 'bench', waste_basket: 'bin', bollard: 'bollard', fire_hydrant: 'hydrant', catenary_mast: 'mast', recycling: 'recycling', post_box: 'postbox', power_pole: 'pole', utility_pole: 'pole', power_tower: 'pylon', bicycle_parking: 'bikes', street_cabinet: 'cabinet' }[p.t]; if (k && at(p.x, p.z) !== 5 && (k === 'mast' || at(p.x, p.z) !== 3)) prop(k, p.x, p.z, rot, dy); }
   }
   for (const q of g.dr) if (q.r.sl && q.r.sub !== 'driveway') g.walk(q.pts, 27, (X, Z, tx, tz) => { const sg = hash(X, Z) < .5 ? 1 : -1, k = q.w / 2 + .6, px = X - tz * k * sg, pz = Z + tx * k * sg; if (!inB(px, pz) || at(px, pz) === 5 || g.blocked(X, Z, 3)) return; let ok = true; lampG.near(px, pz, 19, e => { if (Math.hypot(e[0] - px, e[1] - pz) < 19) ok = false; }); if (ok) lamp(px, pz); });
+  for (const [X, y, Z, rot] of g.lampes) { (props.lamp ??= []).push(X, y, Z, rot); lamps.push([X, Z]); }
   // terrasses devant les cafés et restaurants, bacs à plantes, et chaises occupées
   const sits = [], sol = (X, Z) => { const k = at(X, Z); return k === 2 || k === 6; }; let nt = 0;
   for (const b of list) { const m = shops.get(b); if (m) for (const [ei, l] of m) {
@@ -176,30 +183,30 @@ async function cityChunk({ x, y, lod }) {
       if (!manger) { if (h < .3 && W > 3.4) for (const e of [.45, W - .45]) { const [X, Z] = P(u0 + e, .42); if (inB(X, Z) && sol(X, Z)) prop('bac', X, Z, rot, .13); } return; }
       const rangs = [1.15, 3.2, 5.2].filter((d, k) => k ? libre(u0 + W / 2, d + 1.6) && libre(u0 + W / 2, d + .8) : libre(u0 + W / 2, 2.1)).slice(0, h < .5 ? 2 : 3);
       rangs.forEach((d, k) => { for (let u = u0 + 1.05; u < u0 + W - .8 && nt < 90; u += 2.15) {
-        if (!k && Math.abs(u - u0 - W / 2) < .9 && W > 5) continue; const [X, Z] = P(u, d); if (!inB(X, Z) || !sol(X, Z) || g.blocked(X, Z, .5)) continue; prop('table' + (h * 3 | 0), X, Z, rot, .13); nt++;
+        if (!k && Math.abs(u - u0 - W / 2) < .9 && W > 5) continue; const [X, Z] = P(u, d); if (!inB(X, Z) || !sol(X, Z) || g.blocked(X, Z, .5)) continue; if (!prop('table' + (h * 3 | 0), X, Z, rot, .13)) continue; nt++;
         if (k || rangs.length === 1 && sol(...P(u, 2.9))) prop('parasol' + (h * 97 % 5 | 0), X, Z, rot, .13);
-        for (const s of [-1, 1]) if (hash(X * 9 + s, Z * 9) < .55) sits.push(X + tx * s * .62, dem.h(X, Z) + .13, Z + tz * s * .62, s > 0 ? rot + Math.PI : rot, hash(X * 5 + s, Z * 5) * .92);
+        for (const s of [-1, 1]) if (hash(X * 9 + s, Z * 9) < .55) sits.push(X + tx * s * .62, sol0.h(X, Z) + .13, Z + tz * s * .62, s > 0 ? rot + Math.PI : rot, hash(X * 5 + s, Z * 5) * .92);
       } });
       if (rangs.length > 1) for (const e of [.2, W - .2]) { const [X, Z] = P(u0 + e, rangs[rangs.length - 1]); if (inB(X, Z) && sol(X, Z)) prop('bac', X, Z, rot + Math.PI / 2, .13); }
     });
   } }
-  for (const k of ['shelter', 'busstop']) if (props[k]) for (let i = 0; i < props[k].length; i += 4) for (let j = 0; j < 3; j++) { const x = props[k][i], z = props[k][i + 2], h = hash(x + j, z), X = x + (h - .5) * 3, Z = z + (hash(z, x + j) - .5) * 3; if (h < .55 && inB(X, Z) && sol(X, Z)) sits.push(X, dem.h(X, Z) + .13, Z, h * 11, .935 + h * .1); } // on attend le bus
+  for (const k of ['shelter', 'busstop']) if (props[k]) for (let i = 0; i < props[k].length; i += 4) for (let j = 0; j < 3; j++) { const x = props[k][i], z = props[k][i + 2], h = hash(x + j, z), X = x + (h - .5) * 3, Z = z + (hash(z, x + j) - .5) * 3; if (h < .55 && inB(X, Z) && sol(X, Z)) sits.push(X, sol0.h(X, Z) + .13, Z, h * 11, .935 + h * .1); } // on attend le bus
   for (let i = 0; props.bench && i < props.bench.length; i += 4) { const h = hash(props.bench[i], props.bench[i + 2]); if (h < .45) sits.push(props.bench[i], props.bench[i + 1], props.bench[i + 2], props.bench[i + 3], h * 2); }
   // chemins des passants : trottoirs, rues piétonnes et allées, plus fréquentés devant les commerces
   const walks = [], sg2 = new EdgeGrid(24); for (const b of list) { const m = shops.get(b); if (m) for (const ei of m.keys()) { const a = b.ring[ei]; sg2.add(a[0], a[1], a[0], a[1], 0); } }
-  const file = (pts, o, poids) => { let c = [], vit = 0; const fin = () => { if (c.length >= 9) walks.push(poids * (1 + Math.min(4, vit / (c.length / 3) * 1.1)), c.length / 3, ...c); c = []; vit = 0; }; const Q = resample(pts, 5); for (let i = 0; i < Q.length; i++) { const p = Q[Math.max(0, i - 1)], n = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(n[0] - p[0], n[1] - p[1]) || 1, X = Q[i][0] - (n[1] - p[1]) / l * o, Z = Q[i][1] + (n[0] - p[0]) / l * o; if (!inB(X, Z) || !sol(X, Z)) { fin(); continue; } c.push(X, dem.h(X, Z) + (at(X, Z) === 2 ? .13 : .06), Z); sg2.near(X, Z, 18, () => { vit += .5; }); } fin(); };
+  const file = (pts, o, poids) => { let c = [], vit = 0; const fin = () => { if (c.length >= 9) walks.push(poids * (1 + Math.min(4, vit / (c.length / 3) * 1.1)), c.length / 3, ...c); c = []; vit = 0; }; const Q = resample(pts, 5); for (let i = 0; i < Q.length; i++) { const p = Q[Math.max(0, i - 1)], n = Q[Math.min(Q.length - 1, i + 1)], l = Math.hypot(n[0] - p[0], n[1] - p[1]) || 1, X = Q[i][0] - (n[1] - p[1]) / l * o, Z = Q[i][1] + (n[0] - p[0]) / l * o; if (!inB(X, Z) || !sol(X, Z)) { fin(); continue; } c.push(X, sol0.h(X, Z) + (at(X, Z) === 2 ? .13 : .06), Z); sg2.near(X, Z, 18, () => { vit += .5; }); } fin(); };
   for (const q of g.segs) { const r = q.r; if (r.drive ? r.sub === 'driveway' : !r.walk && r.cls !== 'pedestrian') continue; if (r.drive) { const u = .02 + (r.urban || 0) * 1.4; for (const [sg, l] of [[1, r.sr], [-1, r.sl]]) if (l > .5) file(q.pts, sg * (q.w / 2 + clamp(l * .55, .4, 1.4)), u); } else if (r.cls === 'pedestrian') for (const o of [-1.7, 1.7]) file(q.pts, o, 1.8); else if (r.cls !== 'steps' && r.cls !== 'cycleway') file(q.pts, 0, list.length > 8 ? .22 : .01); }
   out.walks = new Float32Array(walks); out.sits = new Float32Array(sits); tr.push(out.walks.buffer, out.sits.buffer);
   out.props = {}; for (const k in props) { out.props[k] = new Float32Array(props[k]); tr.push(out.props[k].buffer); }
   out.lamps = new Float32Array(lamps.flat());
 
   // voitures garées
-  const cars = [], park = (X, Z, rot) => { if (inB(X, Z)) cars.push(X, dem.h(X, Z), Z, rot, hash(X * 5, Z * 5)); };
+  const cars = [], park = (X, Z, rot, q) => { if (inB(X, Z) && t.gab.voie(X, Z, 3, q, false)[0] >= 1.15 && t.gab.pont(X, Z, sol0.h(X, Z), 2)[0] > 1.2) cars.push(X, sol0.h(X, Z), Z, rot, hash(X * 5, Z * 5)); };
   const arb = new EdgeGrid(12); for (let i = 0; i < trees.length; i += 7) if (trees[i + 4] % 4 < 3) arb.add(trees[i], trees[i + 2], trees[i], trees[i + 2], 0); for (const [X, Z] of lamps) arb.add(X, Z, X, Z, 0);
   for (const q of g.dr) { // par petits groupes, jamais une file continue ; la chaussée garde la place de se croiser
     const r = q.r; if (!r.pk || lenOf(q.pts) < 18) continue; const [a, b, e] = r.pk, taux = .3 + hash(r.seed * 31, 2) * .45;
     for (const [sg, k0] of [[1, b], [-1, a]]) if (k0) g.walk(q.pts, 5.9, (X, Z, tx, tz) => { if (hash(X * 7, Z * 7) > .82 || hash(Math.floor(X / 26) + sg * 9, Math.floor(Z / 26)) > taux || g.blocked(X, Z, 6)) return; const k = q.w / 2 + e - .97, px = X - tz * k * sg, pz = Z + tx * k * sg, c = q.w / 2 + e + .25; if (at(X - tz * (q.w / 2 - .4) * sg, Z + tx * (q.w / 2 - .4) * sg) !== 3) return; for (const u of [-1.8, 0, 1.8]) { const m = at(X - tz * c * sg + tx * u, Z + tx * c * sg + tz * u); if (m === 5 || m === 4) return; }
-      let ok = true; arb.near(px, pz, 3, t => { const dx = t[0] - px, dz = t[1] - pz; if (Math.abs(dx * tx + dz * tz) < 2.6 && Math.abs(-dx * tz + dz * tx) < 1.3) ok = false; }); if (ok && inB(px, pz)) { park(px, pz, Math.atan2(-tz, tx) + ((lh ? -sg : sg) > 0 || r.oneway ? 0 : Math.PI)); if (e) cars[cars.length - 4] += .07; } });
+      let ok = true; arb.near(px, pz, 3, t => { const dx = t[0] - px, dz = t[1] - pz; if (Math.abs(dx * tx + dz * tz) < 2.6 && Math.abs(-dx * tz + dz * tx) < 1.3) ok = false; }); if (ok && inB(px, pz)) { const avant = cars.length; park(px, pz, Math.atan2(-tz, tx) + ((lh ? -sg : sg) > 0 || r.oneway ? 0 : Math.PI), q); if (e && cars.length > avant) cars[cars.length - 4] += .07; } });
   }
   for (const { p } of g.lots) {
     const r = p.ring; if (r.length < 3) continue; let bl = 0, d = [1, 0]; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > bl) { bl = l; d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; } }
@@ -217,9 +224,9 @@ async function cityChunk({ x, y, lod }) {
   const seen = new Set();
   for (const j of t.J) if (inB(j[0], j[1])) for (const q of g.dr) {
     if (!q.r.name) continue; const e = [q.pts[0], q.pts[q.pts.length - 1]]; const i = Math.hypot(e[0][0] - j[0], e[0][1] - j[1]) < 1.5 ? 0 : Math.hypot(e[1][0] - j[0], e[1][1] - j[1]) < 1.5 ? 1 : -1; if (i < 0) continue; const k = q.r.name + Math.round(j[0] / 25) + ',' + Math.round(j[1] / 25); if (seen.has(k)) continue; seen.add(k);
-    const n = i ? q.pts[q.pts.length - 2] : q.pts[1], l = Math.hypot(n[0] - e[i][0], n[1] - e[i][1]) || 1, tx = (n[0] - e[i][0]) / l, tz = (n[1] - e[i][1]) / l, dd = j[2] / 2 + 3.2, o = q.w / 2 + .75, X = j[0] + tx * dd - tz * o, Z = j[1] + tz * dd + tx * o; if (at(X, Z) >= 3) continue;
+    const n = i ? q.pts[q.pts.length - 2] : q.pts[1], l = Math.hypot(n[0] - e[i][0], n[1] - e[i][1]) || 1, tx = (n[0] - e[i][0]) / l, tz = (n[1] - e[i][1]) / l, dd = j[2] / 2 + 3.2, o = q.w / 2 + .75, X = j[0] + tx * dd - tz * o, Z = j[1] + tz * dd + tx * o; if (at(X, Z) >= 3 || t.gab.voie(X, Z, 1)[0] < .4 || t.gab.pont(X, Z, sol0.h(X, Z), 3)[0] < .4) continue;
     // la plaque est parallèle à la rue qu'elle nomme
-    signs.push({ x: X, y: dem.h(X, Z) + 2.75, z: Z, nx: tz, nz: -tx, w: clamp(q.r.name.length * .085 + .25, .9, 2.2), h: .42, t: q.r.name, c: t.cc, k: 1 });
+    signs.push({ x: X, y: sol0.h(X, Z) + 2.75, z: Z, nx: tz, nz: -tx, w: clamp(q.r.name.length * .085 + .25, .9, 2.2), h: .42, t: q.r.name, c: t.cc, k: 1 });
   }
   out.signs = signs;
 

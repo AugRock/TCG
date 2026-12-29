@@ -26,8 +26,8 @@ const med3 = (R, x, z) => { const a = []; for (let j = -1; j < 2; j++) for (let 
 
 // Points intérieurs du bâtiment : [x, z, hauteur au-dessus du pied, distance au mur]
 function samples(b, R, dem, y0, max, raw) {
-  const st = Math.max(R.st, Math.sqrt(b.A / max)), E = [b.ring, ...b.holes], o = []; for (let z = b.bb[1] + st / 2; z < b.bb[3]; z += st) for (let x = b.bb[0] + st / 2; x < b.bb[2]; x += st) {
-    if (!inside(b.ring, x, z) || b.holes.some(h => inside(h, x, z))) continue; let d = 1e9; for (const r of E) for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; d = Math.min(d, segDist(x, z, p[0], p[1], q[0], q[1])[0]); } if (d < R.st * .55) continue; const v = raw ? val(R, x, z) : med3(R, x, z); if (v >= 0) o.push([x, z, v + dem.h(x, z) - y0, d]); }
+  const sol = dem.brut || dem, st = Math.max(R.st, Math.sqrt(b.A / max)), E = [b.ring, ...b.holes], o = []; for (let z = b.bb[1] + st / 2; z < b.bb[3]; z += st) for (let x = b.bb[0] + st / 2; x < b.bb[2]; x += st) {
+    if (!inside(b.ring, x, z) || b.holes.some(h => inside(h, x, z))) continue; let d = 1e9; for (const r of E) for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; d = Math.min(d, segDist(x, z, p[0], p[1], q[0], q[1])[0]); } if (d < R.st * .55) continue; const v = raw ? val(R, x, z) : med3(R, x, z); if (v >= 0) o.push([x, z, v + sol.h(x, z) - y0, d]); }
   return o;
 }
 // Moindres carrés h = e + r·f, en écartant deux fois les points aberrants (cheminées, branches)

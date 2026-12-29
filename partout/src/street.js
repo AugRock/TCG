@@ -18,7 +18,7 @@ export class Street {
       const m = new THREE.Mesh(g, M.fac); m.frustumCulled = false; m.castShadow = q.shadow >= 2048; m.receiveShadow = true; m.visible = false; m.matrixAutoUpdate = false; scene.add(m); return Object.assign(P, { g, m, v: 0, n: 0, walls: [] });
     }); this.reset(null);
   }
-  reset(w) { this.w = w; this.gen++; this.tiles = new Map(); this.grid = new Map(); this.todo = new Map(); this.busy = 0; this.live = new Map(); this.n = 0; this.shots = 0; this.fails = 0; this.on = this.photos; this.tick = 0; this.memo.clear(); this.stamp = this.seen = 0; this.page = 0; this.wait = 0; this.t0 = performance.now(); for (const w2 of this.ws) { w2.load = 0; w2.postMessage({ type: 'reset', gen: this.gen }); } for (const P of this.pages) { P.v = P.n = 0; P.walls = []; P.g.setDrawRange(0, 0); P.m.visible = false; } }
+  reset(w) { this.w = w; this.gen++; this.tiles = new Map(); this.grid = new Map(); this.todo = new Map(); this.busy = 0; this.live = new Map(); this.n = 0; this.shots = 0; this.fails = 0; this.on = this.photos; this.tick = 0; this.memo.clear(); this.stamp = this.seen = 0; this.page = 0; this.essai = null; this.wait = 0; this.t0 = performance.now(); for (const w2 of this.ws) { w2.load = 0; w2.postMessage({ type: 'reset', gen: this.gen }); } for (const P of this.pages) { P.v = P.n = 0; P.walls = []; P.g.setDrawRange(0, 0); P.m.visible = false; } }
 
   async tile(x, y) { // liste des photos d'une tuile z15
     const k = x + '/' + y; if (this.tiles.has(k)) return; this.tiles.set(k, 0); const g = this.gen;
@@ -80,27 +80,39 @@ export class Street {
   ask(key, L, seg) { L.ask = 1; for (const g of seg) { g.q.p.used = 1; let t = this.todo.get(g.q.p); if (!t) this.todo.set(g.q.p, t = []); t.push({ key, W: L.W, shops: L.shops, n: seg.length, a: g.a, b: g.b }); } }
   get left() { return this.todo.size + this.busy; }
   recv(m) {
-    if (m.gen !== this.gen) return; if (m.done) { this.busy--; this.shots++; return; } if (m.fit) return; const L = this.live.get(m.key); if (!L) return; const { c, k, W } = L; if (!this.alive(L)) { this.live.delete(m.key); return; } L.ask = 0; if (m.none) return; if (m.D) this.memo.set(m.key, m.D);
-    if (L.P && !m.D && m.col === undefined) return; if (L.P) { this.wipe(L); L.P.walls.splice(L.P.walls.indexOf(L), 1); } // la façade mesurée remplace la façade devinée
-    if (!this.put(L, m.g)) { c.fst.s[k] = 2; return; }
+    if (m.gen !== this.gen) return; if (m.done) { this.busy--; this.shots++; return; } if (m.fit) return; if (m.D) this.memo.set(m.key, m.D); const L = this.live.get(m.key); if (!L) return; const { c, k, W } = L; if (!this.alive(L)) { this.live.delete(m.key); return; } L.ask = 0; if (m.none) return;
+    if (L.S && !m.D && m.col === undefined) return; if (!this.put(L, m.g)) { if (!L.S) c.fst.s[k] = m.g.n && m.g.n <= PV && m.g.i.length <= PI ? 2 : 3; return; } // pas de place : l'ancienne façade reste ou, à défaut, le mur garde ses fenêtres dessinées
     if (m.col) this.paint(c, c.fac[k * 12 + 11], m.col); this.attach(L, m.col || c.bcol?.get(c.fac[k * 12 + 11]) || W.col);
   }
-  put(L, g) { // range la géométrie dans une réserve ; libère au besoin celle dont tous les murs sont loin
-    if (!g.n || g.n > PV || g.i.length > PI) return false;
-    for (let t = 0; t <= this.pages.length; t++) { const P = this.pages[this.page];
-      if (P.v + g.n <= PV && P.n + g.i.length <= PI) { P.p.array.set(g.p, P.v * 3); P.nr.array.set(g.nr, P.v * 4); P.c.array.set(g.c, P.v * 4); P.k.array.set(g.k, P.v * 4); for (let i = 0; i < g.i.length; i++) P.i.array[P.n + i] = g.i[i] + P.v; for (const [a, s] of [[P.p, 3], [P.nr, 4], [P.c, 4], [P.k, 4]]) { a.addUpdateRange(P.v * s, g.n * s); a.needsUpdate = true; } P.i.addUpdateRange(P.n, g.i.length); P.i.needsUpdate = true; L.P = P; L.at = [P.n, g.i.length]; P.v += g.n; P.n += g.i.length; P.walls.push(L); P.g.setDrawRange(0, P.n); P.m.visible = true; return true; }
-      const nx = (this.page + 1) % this.pages.length, N = this.pages[nx], [x, z] = this.pos || [0, 0]; if (N.walls.some(L => this.alive(L) && segDist(x, z, L.W.ax, L.W.az, L.W.ax + L.W.tx * L.W.L, L.W.az + L.W.tz * L.W.L)[0] < this.q.photoR * 1.15)) return false; for (const L of N.walls) this.drop(L); N.v = N.n = 0; N.walls = []; N.g.setDrawRange(0, 0); N.m.visible = false; this.page = nx; }
-    return false;
+  dist(L) { const [x, z] = this.pos || [0, 0], W = L.W; return segDist(x, z, W.ax, W.az, W.ax + W.tx * W.L, W.az + W.tz * W.L)[0]; }
+  put(L, g) { // range la façade dans une réserve. Tout est plein : les plus proches de la voiture passent avant les plus lointaines, qui reprennent leurs fenêtres dessinées
+    const nv = g.n, ni = g.i.length; if (!nv || nv > PV || ni > PI) return false; const old = L.S;
+    let P = this.pages[this.page]; const tient = P => P.v + nv <= PV && P.n + ni <= PI; if (!tient(P)) P = this.pages.find(tient);
+    if (!P) {
+      const d0 = this.dist(L) + 12; let best = null, bv = 0; for (const Q of this.pages) { let v = PV, n = PI; for (const S of Q.walls) if (S !== old && this.alive(S.L) && (S.d = this.dist(S.L)) < d0) { v -= S.av[1]; n -= S.at[1]; } if (v >= nv && n >= ni && v > bv) { bv = v; best = Q; } }
+      if (!best) return false;
+      P = best; let v = PV - nv, n = PI - ni; const vise = PV * .2; for (const S of P.walls) if (S !== old && this.alive(S.L)) { v -= S.av[1]; n -= S.at[1]; } const L2 = P.walls.filter(S => S !== old && this.alive(S.L) && S.d >= d0).sort((a, b) => b.d - a.d), va = new Set(P.walls.filter(S => S === old || !this.alive(S.L)));
+      for (const S of L2) { if (v >= vise && n >= vise) break; v += S.av[1]; n += S.at[1]; va.add(S); this.drop(S.L); if (this.alive(S.L) && S.d < this.q.photoR * 1.15) S.L.c.fst.s[S.L.k] = 2; } this.tasse(P, va);
+    }
+    if (old && old.P.walls.includes(old)) { this.wipe(old); old.P.walls.splice(old.P.walls.indexOf(old), 1); } this.page = this.pages.indexOf(P);
+    P.p.array.set(g.p, P.v * 3); P.nr.array.set(g.nr, P.v * 4); P.c.array.set(g.c, P.v * 4); P.k.array.set(g.k, P.v * 4); for (let i = 0; i < ni; i++) P.i.array[P.n + i] = g.i[i] + P.v; for (const [a, s] of [[P.p, 3], [P.nr, 4], [P.c, 4], [P.k, 4]]) { a.addUpdateRange(P.v * s, nv * s); a.needsUpdate = true; } P.i.addUpdateRange(P.n, ni); P.i.needsUpdate = true;
+    L.S = { L, P, at: [P.n, ni], av: [P.v, nv] }; P.v += nv; P.n += ni; P.walls.push(L.S); P.g.setDrawRange(0, P.n); P.m.visible = true; return true;
   }
-  wipe(L) { L.P.i.array.fill(0, L.at[0], L.at[0] + L.at[1]); L.P.i.addUpdateRange(...L.at); L.P.i.needsUpdate = true; }
+  tasse(P, va) { // retire des façades d'une réserve et resserre les autres : la place est vraiment rendue
+    let v = 0, n = 0; const I = P.i.array; P.walls = P.walls.filter(S => { if (va.has(S)) return false; const [v0, nv] = S.av, [n0, ni] = S.at; if (v0 !== v) for (const [a, s] of [[P.p, 3], [P.nr, 4], [P.c, 4], [P.k, 4]]) a.array.copyWithin(v * s, v0 * s, (v0 + nv) * s); if (v0 !== v || n0 !== n) for (let i = 0; i < ni; i++) I[n + i] = I[n0 + i] - v0 + v; S.av = [v, nv]; S.at = [n, ni]; v += nv; n += ni; return true; });
+    P.v = v; P.n = n; for (const [a, s] of [[P.p, 3], [P.nr, 4], [P.c, 4], [P.k, 4]]) { a.clearUpdateRanges(); if (v) { a.addUpdateRange(0, v * s); a.needsUpdate = true; } } P.i.clearUpdateRanges(); if (n) { P.i.addUpdateRange(0, n); P.i.needsUpdate = true; } P.g.setDrawRange(0, n); P.m.visible = n > 0;
+  }
+  wipe(S) { S.P.i.array.fill(0, S.at[0], S.at[0] + S.at[1]); S.P.i.addUpdateRange(...S.at); S.P.i.needsUpdate = true; }
   alive(L) { return !L.c.dead && L.F === L.c.fac; } // un quartier reconstruit rend ses anciennes façades caduques
-  drop(L) { this.live.delete(L.c.x + '/' + L.c.y + '/' + L.k); if (!this.alive(L)) return; L.c.fst.s[L.k] = 0; for (const [a, o, s] of L.saved || []) { a.array.set(s, o); a.addUpdateRange(o, s.length); a.needsUpdate = true; } L.saved = null; }
+  drop(L) { this.live.delete(L.c.x + '/' + L.c.y + '/' + L.k); if (!this.alive(L)) return; L.S = null; L.c.fst.s[L.k] = 0; for (const [a, o, s] of L.saved || []) { a.array.set(s, o); a.addUpdateRange(o, s.length); a.needsUpdate = true; } L.saved = null; }
   sweep(px, pz) {
     this.pos = [px, pz]; if (this.tick % 45) return;
     for (const [k, L] of this.live) if (!this.alive(L)) this.live.delete(k); // sinon tout le quartier quitté resterait en mémoire avec ses murs
     for (const [p, T] of this.todo) if (Math.hypot(p.x - px, p.z - pz) > this.q.photoR * 2 + 40) { this.todo.delete(p); for (const t of T) { const L = this.live.get(t.key); if (L) { L.ask = 0; L.try = -1; } } } // photos d'une rue déjà passée
     if (this.memo.size > 1500) for (const k of this.memo.keys()) { this.memo.delete(k); if (this.memo.size <= 1100) break; }
-    if (this.tiles.size > 16 && ![...this.tiles.values()].includes(0)) { this.tiles.clear(); this.grid.clear(); this.n = 0; } // les listes de photos proches sont relues for (const P of this.pages) { P.walls = P.walls.filter(L => { if (this.alive(L)) return true; this.wipe(L); return false; }); if (!P.walls.length && P.v) { P.v = P.n = 0; P.g.setDrawRange(0, 0); P.m.visible = false; } } // murs déchargés
+    if (this.tiles.size > 16 && ![...this.tiles.values()].includes(0)) { this.tiles.clear(); this.grid.clear(); this.n = 0; } // les listes de photos proches sont relues
+    let libre = 0; for (const P of this.pages) { const va = P.walls.filter(S => !this.alive(S.L)); if (va.length) { for (const S of va) this.wipe(S); P.walls = P.walls.filter(S => !va.includes(S)); } if (!P.walls.length && P.v) { P.v = P.n = 0; P.g.setDrawRange(0, 0); P.m.visible = false; } let v = PV, n = PI; for (const S of P.walls) { v -= S.av[1]; n -= S.at[1]; } if (v > PV * .3 && n > PI * .3) libre = 1; } // murs déchargés
+    if (!this.essai || libre || Math.hypot(px - this.essai[0], pz - this.essai[1]) > 15) { this.essai = [px, pz]; for (const c of this.w.cells.values()) if (c.lod === 0 && c.fst && c.fst.g === c.fac) for (let k = 0, s = c.fst.s; k < s.length; k++) if (s[k] === 2) s[k] = 0; } // murs refusés faute de place : on réessaie tous les 15 m
   }
   paint(c, b, col) { // la couleur mesurée vaut pour tout le bâtiment, même vu de loin
     c.bcol ??= new Map(); if (c.bcol.has(b) || !c.blds) return; c.bcol.set(b, col); const a = c.wallMesh.geometry.attributes.aC, A = a.array, v0 = c.blds[b * 2], v1 = c.blds[b * 2 + 1]; if (!(v1 > v0)) return; const o = [A[v0 * 4], A[v0 * 4 + 1], A[v0 * 4 + 2]]; for (let v = v0; v < v1; v++) if (A[v * 4] === o[0] && A[v * 4 + 1] === o[1] && A[v * 4 + 2] === o[2]) { A[v * 4] = col[0]; A[v * 4 + 1] = col[1]; A[v * 4 + 2] = col[2]; } a.addUpdateRange(v0 * 4, (v1 - v0) * 4); a.needsUpdate = true;
